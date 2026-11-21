@@ -98,6 +98,8 @@ These checkboxes apply changes to the running game immediately.
 
 Under [Advanced Controls] -> [Others], `Disable fade write` stops the game from updating its fade value. On Steam, position editing and movement remain available during a fade, and with this option enabled, while the current player entity is valid. Writes stop when the player despawns or cannot be resolved. Xbox PC keeps the earlier safety behavior: enabling this option disables position editing and clears position freezes.
 
+The adjacent `Instant respawn` checkbox shortens the player death animation using the game's death duration setting on the recognized Steam build. The game runs its normal checkpoint, level reset, and respawn transitions, so a fade or loading time can still occur. Uncheck it to restore the previous animation timing. This option is unavailable on Xbox PC.
+
 ## Keyboard shortcuts and settings
 
 Open [Settings] -> [Hotkeys] to assign shortcuts. Select a shortcut field and press a key or key combination, then click `Save`. Shortcuts start unassigned; `Reset` clears an individual binding. `Hotkeys enabled` turns all shortcuts on or off at once.

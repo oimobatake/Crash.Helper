@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Crash.Helper.Memory;
 using Crash.Helper.Memory.Fade;
+using Crash.Helper.Memory.Respawn;
 
 namespace Crash.Helper.Controls
 {
@@ -12,6 +13,9 @@ namespace Crash.Helper.Controls
     {
         private readonly CheckBox disableFade = new CheckBox { Text = "Disable fade write", AutoSize = true, Location = new Point(12, 22) };
         private readonly FadeService service = new FadeService();
+        private readonly CheckBox instantRespawn = new CheckBox { Text = "Instant respawn", AutoSize = true };
+        private readonly RespawnService respawnService = new RespawnService();
+        private readonly ToolTip tips = new ToolTip();
         private Process process;
         private GameMemoryProfile profile;
         private bool closing;
@@ -22,6 +26,10 @@ namespace Crash.Helper.Controls
         {
             Text = "Others"; Size = new Size(285, 55); Margin = new Padding(0, 5, 0, 0); Enabled = false;
             Controls.Add(disableFade);
+            instantRespawn.Location = new Point(disableFade.Right + 12, disableFade.Top);
+            Controls.Add(instantRespawn);
+            instantRespawn.CheckedChanged += (s, e) => ConfigureRespawn();
+            tips.SetToolTip(instantRespawn, "Skip the death animation and let the game respawn normally (Steam).");
             disableFade.CheckedChanged += (s, e) =>
             {
                 FadeWriteDisabledChanged?.Invoke(disableFade.Checked);
@@ -33,10 +41,12 @@ namespace Crash.Helper.Controls
         {
             process = target; profile = memoryProfile;
             Enabled = !closing && process != null && profile != null;
+            instantRespawn.Enabled = ReferenceEquals(profile, GameMemoryProfile.Steam);
             Configure();
+            ConfigureRespawn();
         }
 
-        internal void ResetControls() => disableFade.Checked = false;
+        internal void ResetControls() { disableFade.Checked = false; instantRespawn.Checked = false; }
 
         internal void ToggleFade()
         {
@@ -50,23 +60,38 @@ namespace Crash.Helper.Controls
             catch (Exception ex) { HelperLog.Error("Configure fade instructions", ex); }
         }
 
+        private async void ConfigureRespawn()
+        {
+            if (closing || updateSuspended) return;
+            try { await respawnService.ConfigureAsync(process, profile, Enabled && instantRespawn.Checked); }
+            catch (Exception ex)
+            {
+                HelperLog.Error("Configure instant respawn", ex);
+                if (!closing && !IsDisposed)
+                {
+                    instantRespawn.Checked = false;
+                    MessageBox.Show(this, "Could not enable instant respawn.\n" + ex.Message, "Instant respawn", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
         internal Task ShutdownAsync()
         {
             closing = true;
-            return service.ConfigureAsync(null, null, false);
+            return Task.WhenAll(service.ConfigureAsync(null, null, false), respawnService.ConfigureAsync(null, null, false));
         }
 
         internal Task SuspendForUpdateAsync()
         {
             updateSuspended = true;
-            return service.ConfigureAsync(null, null, false);
+            return Task.WhenAll(service.ConfigureAsync(null, null, false), respawnService.ConfigureAsync(null, null, false));
         }
 
-        internal void ResumeAfterUpdate() { updateSuspended = false; Configure(); }
+        internal void ResumeAfterUpdate() { updateSuspended = false; Configure(); ConfigureRespawn(); }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { closing = true; service.Dispose(); }
+            if (disposing) { closing = true; service.Dispose(); respawnService.Dispose(); tips.Dispose(); }
             base.Dispose(disposing);
         }
     }
