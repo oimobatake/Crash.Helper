@@ -165,7 +165,9 @@ namespace Crash.Helper.Memory.Respawn
             if (bonusRound == null || !memory.Matches(bonusRound.Guards))
                 bonusRound = memory.FindBonusRoundActive();
             var next = memory.FindSpecialDeathTimings(bonusRound);
-            if (next != null && (next.Timings.Count == 0 || ApplyTimings(next) || next.PlaybackTimers.Count > 0)) specialAnimations = next;
+            if (next != null && (next.Timings.Count == 0 || ApplyTimings(next) || next.HasPlayback))
+                specialAnimations = next;
+            checkpointFadePatch.BindDeathPosition(specialAnimations);
         }
 
         private void UpdateBonusFailureTiming()

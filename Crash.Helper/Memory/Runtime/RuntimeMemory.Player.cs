@@ -64,6 +64,7 @@ namespace Crash.Helper.Memory.Runtime
                 binding.Driver = binding.Actor;
                 long components = Pointer(guards, binding.Actor + 0x18);
                 var componentList = List(components, guards, 128);
+                if (RespawnInProgress(componentList, guards)) { PlayerUnavailableReason = "The player is respawning."; return null; }
                 long physics = componentList.FirstOrDefault(component => component != 0 && TypeName(component) == "CBehaviorPhysicsGenericShapeComponent");
                 binding.PhysicsActive = physics == 0 || Capture(guards, physics + 0x20, 4, 0x59) == 0x41;
                 long vehicle = Capture(guards, binding.Player + 0x18);
@@ -118,15 +119,19 @@ namespace Crash.Helper.Memory.Runtime
                 binding.Writable = binding.PhysicsActive || binding.Driver != binding.Actor;
                 if (physics != 0 && binding.PhysicsActive && binding.Parent == 0)
                     binding.PhysicsMotion = FindPhysicsMotion(physics, binding.Actor, guards);
-                if (binding.Driver != binding.Actor && binding.DriverParent == 0)
+                if (binding.Driver != binding.Actor)
                 {
                     var driverComponents = List(Pointer(guards, binding.Driver + 0x18), guards, 128, false);
-                    foreach (long component in driverComponents)
+                    if (RespawnInProgress(driverComponents, guards)) { PlayerUnavailableReason = "The controlled vehicle is respawning."; return null; }
+                    if (binding.DriverParent == 0)
                     {
-                        if (component == 0 || TypeName(component) != "CBehaviorPhysicsGenericShapeComponent") continue;
-                        if (Capture(guards, component + 0x20, 4, 0x59) != 0x41) continue;
-                        binding.DriverPhysicsMotion = FindPhysicsMotion(component, binding.Driver, guards);
-                        if (binding.DriverPhysicsMotion != 0) break;
+                        foreach (long component in driverComponents)
+                        {
+                            if (component == 0 || TypeName(component) != "CBehaviorPhysicsGenericShapeComponent") continue;
+                            if (Capture(guards, component + 0x20, 4, 0x59) != 0x41) continue;
+                            binding.DriverPhysicsMotion = FindPhysicsMotion(component, binding.Driver, guards);
+                            if (binding.DriverPhysicsMotion != 0) break;
+                        }
                     }
                 }
                 long stateRoot = Pointer(guards, Base + 0x1A69A98), state = Pointer(guards, stateRoot + 0x30);
@@ -138,6 +143,15 @@ namespace Crash.Helper.Memory.Runtime
             catch (InvalidOperationException ex) { PlayerUnavailableReason = ex.Message; return null; }
             catch (OverflowException ex) { PlayerUnavailableReason = ex.Message; return null; }
         }
+        private bool RespawnInProgress(IEnumerable<long> components, List<RuntimeGuard> guards)
+        {
+            // Vehicle deaths can queue a respawn without setting the walking player's death flag.
+            foreach (long component in components)
+                if (component != 0 && TypeName(component) == "CPlayerRespawnComponent" &&
+                    Capture(guards, component + 0x38, 4) != 0) return true;
+            return false;
+        }
+
         private long FindPhysicsMotion(long physics, long actor, List<RuntimeGuard> guards)
         {
             try
