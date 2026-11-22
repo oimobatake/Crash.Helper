@@ -235,6 +235,7 @@ namespace Crash.Helper
             positionControl.RefreshValues();
             RefreshAdvancedGroups();
             othersControl.SetAvailability(advancedReady ? memory.LoadMap.Process : null, advancedReady ? memory.Profile : null);
+            if (!helperEnabled) othersControl.ResetInstantRespawn();
             levelSelector.ApplyAvailability(canConfigure, ready);
             dataControl.SetSecretLaunchAvailability(canConfigure && helperEnabled && !memory.ProcessHooked);
             settingsButton.Enabled = canConfigure;

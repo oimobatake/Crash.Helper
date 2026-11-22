@@ -98,7 +98,7 @@ These checkboxes apply changes to the running game immediately.
 
 Under [Advanced Controls] -> [Others], `Disable fade write` stops the game from updating its fade value. On Steam, position editing and movement remain available during a fade, and with this option enabled, while the current player entity is valid. Writes stop when the player despawns or cannot be resolved. Xbox PC keeps the earlier safety behavior: enabling this option disables position editing and clears position freezes.
 
-The adjacent `Instant respawn` checkbox shortens the player death animation using the game's death duration setting on the recognized Steam build. The game runs its normal checkpoint, level reset, and respawn transitions, so a fade or loading time can still occur. Uncheck it to restore the previous animation timing. This option is unavailable on Xbox PC.
+The adjacent `Instant respawn` checkbox shortens standard deaths, supported animal-ride death animations, and bonus-round deaths on the recognized Steam build. Bonus failures clear the temporary fruit, crate, and life tallies through the game's own setters and continue through the normal return to the level. Deaths that depend on a physical landing still wait for it. The game runs its regular fades, checkpoint selection, and level reset. Uncheck the option to restore the default timing, or assign a shortcut under `Settings` → `Hotkeys` → `Others`. Turning off `Helper enabled` clears the checkbox. This option is unavailable on Xbox PC.
 
 ## Keyboard shortcuts and settings
 

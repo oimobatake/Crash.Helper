@@ -11,6 +11,7 @@ namespace Crash.Helper.Memory.Camera
     internal sealed class CameraFollow
     {
         private const double TwoPi = Math.PI * 2;
+        private const double DefaultOrbitDistance = 600;
         internal const double OrbitStepSeconds = 0.05;
 
         private sealed class State
@@ -20,6 +21,7 @@ namespace Crash.Helper.Memory.Camera
             internal readonly float Scale;
             internal float[] Offset;
             internal float TrackedZ;
+            internal volatile bool StartWithDefaultDistance;
             // Orbit angles use the camera's yaw and pitch convention, in radians.
             internal double OrbitYaw, OrbitPitch, Distance = -1;
             internal double RenderYaw, RenderPitch, RenderDistance;
@@ -60,7 +62,7 @@ namespace Crash.Helper.Memory.Camera
             return true;
         }
 
-        internal void Reset(float scale) => state = new State(scale);
+        internal void Reset(float scale) => state = new State(scale) { StartWithDefaultDistance = state.StartWithDefaultDistance };
 
         // Deadzone is in player units: vertical movement inside it does not move the camera.
         // Speed is the per-second approach rate toward the target; zero moves instantly.
@@ -85,8 +87,8 @@ namespace Crash.Helper.Memory.Camera
             orbitAngles = null;
             orbitDistance = -1;
             lock (stepSync) { stepYaw = stepPitch = stepDistance = 0; requestedDistance = double.NaN; }
-            // Recapture the follow offset or orbit distance from the current camera.
-            state = new State(state.Scale);
+            // Reinitialize follow or orbit from the current viewing direction.
+            state = new State(state.Scale) { StartWithDefaultDistance = enabled };
         }
 
         // Degrees in [0, 360). NaN keeps that angle unchanged.
@@ -180,7 +182,9 @@ namespace Crash.Helper.Memory.Camera
             {
                 double dx = target[0] - camera[0], dy = target[1] - camera[1], dz = target[2] - camera[2];
                 double flat = Math.Sqrt(dx * dx + dy * dy);
-                current.Distance = Math.Max(1, Math.Sqrt(flat * flat + dz * dz));
+                double startingDistance = current.StartWithDefaultDistance ? DefaultOrbitDistance * current.Scale : Math.Sqrt(flat * flat + dz * dz);
+                current.Distance = Math.Max(1, startingDistance);
+                current.StartWithDefaultDistance = false;
                 current.OrbitYaw = NearAngle(Math.Atan2(dy, dx), camera[3]);
                 current.OrbitPitch = Math.Atan2(-dz, flat);
                 current.RenderYaw = current.OrbitYaw; current.RenderPitch = current.OrbitPitch; current.RenderDistance = current.Distance;

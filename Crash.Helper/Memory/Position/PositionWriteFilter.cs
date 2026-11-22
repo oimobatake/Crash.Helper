@@ -5,7 +5,7 @@ using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Memory.Position
 {
-    // Reject game writes at both entity-position stores; helper teleports have a scoped bypass.
+    // Filter entity and collision motion writes on frozen axes. Helper teleports have a scoped bypass.
     internal sealed class PositionWriteFilter : IDisposable
     {
         private readonly RuntimeMemory memory;
@@ -43,7 +43,7 @@ namespace Crash.Helper.Memory.Position
             memory.WhilePaused(() =>
             {
                 for (int i = 0; i < Hooks.Length; i++) memory.Require(memory.Base + Hooks[i], Original[i]);
-                // These store blocks have no relative instructions. Preserve in-flight boundaries.
+                // Preserve in-flight instruction boundaries through the relocated originals.
                 ProcessNative.RelocateThreads(memory.Process, rip =>
                 {
                     for (int i = 0; i < Hooks.Length; i++)
@@ -112,7 +112,10 @@ namespace Crash.Helper.Memory.Position
             c.Emit(0x65, 0x81, 0x3C, 0x25, 0x48, 0, 0, 0); c.Int(thread); c.Branch("original", 0x0F, 0x84);
             c.Label("claim");
             c.Rip(header, 0x48, 0x8B, 0x1D); c.Emit(0x48, 0x85, 0xDB); c.Branch("original", 0x0F, 0x84);
-            c.Data(32, 0x48, 0x3B, 0x35); c.Branch("original", 0x0F, 0x85); // RSI is the body position.
+            // RSI points to the solver motion for either the player or the controlled ride.
+            c.Data(32, 0x48, 0x3B, 0x35); c.Branch("body", 0x0F, 0x84);
+            c.Data(40, 0x48, 0x3B, 0x35); c.Branch("original", 0x0F, 0x85);
+            c.Label("body");
             c.Emit(0x31, 0xC0); c.Rip(header + 8, 0xF0, 0x48, 0x0F, 0xB1, 0x1D); c.Branch("busy", 0x0F, 0x85);
             c.Rip(header, 0x48, 0x3B, 0x1D); c.Branch("retry", 0x0F, 0x85);
             c.Guards(0, "release", true);
@@ -121,6 +124,8 @@ namespace Crash.Helper.Memory.Position
                 c.DataImmediate(8, 1 << axis, 0xF7, 0x05); c.Branch("physicsAxis" + axis, 0x0F, 0x84);
                 // Preserve the frozen lane from the current body and the other lanes from XMM0.
                 c.Emit(0x8B, 0x46, (byte)(axis * 4), 0x89, 0x44, 0x24, (byte)(0x28 + axis * 4));
+                // The solver also uses this copy when updating its collision partitions.
+                c.Emit(0x89, 0x45, unchecked((byte)(-0x30 + axis * 4)));
                 c.Label("physicsAxis" + axis);
             }
             c.Branch("release", 0xE9);
@@ -145,7 +150,8 @@ namespace Crash.Helper.Memory.Position
             if (binding == null || !binding.Writable || mask == 0) { Dispose(); return; }
             var bytes = new byte[4096]; BitConverter.GetBytes(mask).CopyTo(bytes, 8);
             BitConverter.GetBytes(binding.Actor).CopyTo(bytes, 16); BitConverter.GetBytes(binding.Driver).CopyTo(bytes, 24);
-            BitConverter.GetBytes(binding.PhysicsBody).CopyTo(bytes, 32);
+            BitConverter.GetBytes(binding.PhysicsMotion).CopyTo(bytes, 32);
+            BitConverter.GetBytes(binding.DriverPhysicsMotion).CopyTo(bytes, 40);
             RuntimeCode.PackGuards(bytes, binding.Guards);
             if (published != null && published.SequenceEqual(bytes)) return;
             if (!memory.Matches(binding.Guards)) { Dispose(); return; }

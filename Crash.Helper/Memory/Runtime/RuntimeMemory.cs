@@ -95,8 +95,13 @@ namespace Crash.Helper.Memory.Runtime
             if (size != 8) value &= mask;
             guards.Add(new RuntimeGuard(address, value, size, mask)); return value;
         }
-        internal long Pointer(List<RuntimeGuard> guards, long address)
-        { long value = Capture(guards, address); if (value < 0x10000) throw new InvalidOperationException("The engine object is unavailable."); return value; }
+        internal long Pointer(List<RuntimeGuard> guards, long address, bool allowMissing = false)
+        {
+            long value = Capture(guards, address);
+            if (value < 0x10000 && !(allowMissing && value == 0))
+                throw new InvalidOperationException("The engine object is unavailable.");
+            return value;
+        }
         private string Text(long address) => Encoding.UTF8.GetString(Read(address, 180)).Split('\0')[0];
         private long Meta(long address)
         {

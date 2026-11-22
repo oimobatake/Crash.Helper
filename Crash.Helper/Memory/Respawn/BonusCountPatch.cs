@@ -1,0 +1,81 @@
+using System;
+using Crash.Helper.Memory.Runtime;
+
+namespace Crash.Helper.Memory.Respawn
+{
+    internal sealed class BonusCountPatch : IDisposable
+    {
+        private static readonly byte[] Original = { 0xE8, 0xCF, 0x28, 0x00, 0x00 };
+        private readonly RuntimeMemory memory;
+        private readonly long hook, data;
+        private readonly byte[] jump;
+        private bool installed;
+
+        internal BonusCountPatch(RuntimeMemory memory)
+        {
+            this.memory = memory;
+            hook = memory.Base + 0xCB56CC;
+            memory.Require(hook, Original);
+            long cave = memory.Allocate(hook);
+            data = cave + 4096;
+            jump = RuntimeCode.Jump(hook, cave);
+
+            var code = new RuntimeCode(cave);
+            code.Emit(0x50); // Preserve RAX across the instance and state checks.
+            code.Rip(data, 0x48, 0x8B, 0x05);
+            code.Emit(0x48, 0x85, 0xC0); code.Branch("forward", 0x0F, 0x84);
+            code.Emit(0x80, 0x38, 1); code.Branch("forward", 0x0F, 0x85);
+            for (int i = 1; i <= 3; i++)
+            {
+                code.Rip(data + i * 8, 0x48, 0x3B, 0x1D);
+                code.Branch("death", 0x0F, 0x84);
+            }
+            code.Branch("forward", 0xE9);
+
+            code.Label("death");
+            code.Rip(memory.Base + 0x1A69A98, 0x48, 0x8B, 0x05);
+            code.Emit(0x48, 0x85, 0xC0); code.Branch("forward", 0x0F, 0x84);
+            code.Emit(0x48, 0x8B, 0x40, 0x30, 0x48, 0x85, 0xC0); code.Branch("forward", 0x0F, 0x84);
+            code.Emit(0x80, 0xB8, 0xC0, 0x15, 0, 0, 1); code.Branch("forward", 0x0F, 0x85);
+            // Set the result for this tally step. The original setter and its callbacks still run.
+            code.Emit(0x45, 0x31, 0xC0);
+
+            code.Label("forward");
+            code.Emit(0x58);
+            code.Rip(memory.Base + 0xCB7FA0, 0xE8);
+            code.Emit(RuntimeCode.Jump(code.Address, hook + Original.Length));
+            memory.Write(cave, code.Finish());
+            memory.Protect(cave);
+        }
+
+        internal void Configure(BonusFailureTiming binding, DeathAnimationVariable bonusRound)
+        {
+            if (binding.Counters.Count != 3) return;
+            var bytes = new byte[32];
+            BitConverter.GetBytes(bonusRound.Address).CopyTo(bytes, 0);
+            for (int i = 0; i < binding.Counters.Count; i++)
+                BitConverter.GetBytes(binding.Counters[i]).CopyTo(bytes, 8 + i * 8);
+            memory.WhilePaused(() =>
+            {
+                if (!memory.Matches(bonusRound.Guards) || !memory.Matches(binding.Delays.OwnerGuards) || !memory.Matches(binding.Delays.SettingGuards)) return;
+                memory.Require(hook, installed ? jump : Original);
+                memory.Write(data, bytes);
+                if (installed) return;
+                try { memory.WriteCode(hook, jump); installed = true; }
+                catch { memory.WriteCode(hook, Original); throw; }
+            });
+        }
+
+        public void Dispose()
+        {
+            if (!installed || memory.Process.HasExited) return;
+            memory.WhilePaused(() =>
+            {
+                memory.Require(hook, jump);
+                memory.Write(data, new byte[8]);
+                memory.WriteCode(hook, Original);
+                installed = false;
+            });
+        }
+    }
+}

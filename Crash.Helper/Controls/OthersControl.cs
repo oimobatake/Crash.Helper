@@ -29,7 +29,7 @@ namespace Crash.Helper.Controls
             instantRespawn.Location = new Point(disableFade.Right + 12, disableFade.Top);
             Controls.Add(instantRespawn);
             instantRespawn.CheckedChanged += (s, e) => ConfigureRespawn();
-            tips.SetToolTip(instantRespawn, "Skip the death animation and let the game respawn normally (Steam).");
+            tips.SetToolTip(instantRespawn, "Shorten death animations and bonus failure tallies (Steam).");
             disableFade.CheckedChanged += (s, e) =>
             {
                 FadeWriteDisabledChanged?.Invoke(disableFade.Checked);
@@ -46,7 +46,15 @@ namespace Crash.Helper.Controls
             ConfigureRespawn();
         }
 
-        internal void ResetControls() { disableFade.Checked = false; instantRespawn.Checked = false; }
+        internal void ResetControls() { disableFade.Checked = false; ResetInstantRespawn(); }
+
+        internal void ResetInstantRespawn() => instantRespawn.Checked = false;
+
+        internal void ToggleInstantRespawn()
+        {
+            if (instantRespawn.Enabled && !closing && !updateSuspended)
+                instantRespawn.Checked = !instantRespawn.Checked;
+        }
 
         internal void ToggleFade()
         {

@@ -22,10 +22,14 @@ namespace Crash.Helper.Memory.Runtime
             { long field = Number(array + i * 8); result[Text(Number(field + 0x30))] = checked((int)Number(field + 0x18, 4)); }
             fieldCache[meta] = result; return result;
         }
-        internal long LocalPlayer(List<RuntimeGuard> guards)
+        internal long LocalPlayer(List<RuntimeGuard> guards, bool allowMissing = false)
         {
-            long manager = Pointer(guards, Base + 0x1A665E8); Type(manager, "CPlayerManager");
-            long list = Pointer(guards, manager + 0x10); Type(list, "CPlayerList");
+            long manager = Pointer(guards, Base + 0x1A665E8, allowMissing);
+            if (manager == 0) return 0;
+            Type(manager, "CPlayerManager");
+            long list = Pointer(guards, manager + 0x10, allowMissing);
+            if (list == 0) return 0;
+            Type(list, "CPlayerList");
             long selected = 0;
             foreach (long player in List(list, guards, 16))
             {
@@ -34,7 +38,7 @@ namespace Crash.Helper.Memory.Runtime
                 if (selected != 0) throw new InvalidOperationException("The local player is ambiguous.");
                 Capture(guards, player + 0x94, 4); selected = player;
             }
-            if (selected == 0) throw new InvalidOperationException("The local player is unavailable.");
+            if (selected == 0 && !allowMissing) throw new InvalidOperationException("The local player is unavailable.");
             return selected;
         }
         private long Actor(long actor, List<RuntimeGuard> guards)
@@ -112,8 +116,19 @@ namespace Crash.Helper.Memory.Runtime
                 binding.DriverId = binding.Driver == binding.Actor ? binding.ActorId : Actor(binding.Driver, guards);
                 binding.DriverParent = binding.Driver == binding.Actor ? binding.Parent : Capture(guards, binding.Driver + 0x10);
                 binding.Writable = binding.PhysicsActive || binding.Driver != binding.Actor;
-                if (physics != 0 && binding.PhysicsActive && binding.Driver == binding.Actor && binding.Parent == 0)
-                    binding.PhysicsBody = FindPhysicsBody(physics, binding.Actor, guards);
+                if (physics != 0 && binding.PhysicsActive && binding.Parent == 0)
+                    binding.PhysicsMotion = FindPhysicsMotion(physics, binding.Actor, guards);
+                if (binding.Driver != binding.Actor && binding.DriverParent == 0)
+                {
+                    var driverComponents = List(Pointer(guards, binding.Driver + 0x18), guards, 128, false);
+                    foreach (long component in driverComponents)
+                    {
+                        if (component == 0 || TypeName(component) != "CBehaviorPhysicsGenericShapeComponent") continue;
+                        if (Capture(guards, component + 0x20, 4, 0x59) != 0x41) continue;
+                        binding.DriverPhysicsMotion = FindPhysicsMotion(component, binding.Driver, guards);
+                        if (binding.DriverPhysicsMotion != 0) break;
+                    }
+                }
                 long stateRoot = Pointer(guards, Base + 0x1A69A98), state = Pointer(guards, stateRoot + 0x30);
                 if (Capture(guards, state + 0x15C0, 1) != 0) { PlayerUnavailableReason = "The player is dead."; return null; }
                 if (!Matches(guards)) { PlayerUnavailableReason = "The player changed during discovery."; return null; }
@@ -123,24 +138,31 @@ namespace Crash.Helper.Memory.Runtime
             catch (InvalidOperationException ex) { PlayerUnavailableReason = ex.Message; return null; }
             catch (OverflowException ex) { PlayerUnavailableReason = ex.Message; return null; }
         }
-        private long FindPhysicsBody(long physics, long actor, List<RuntimeGuard> guards)
+        private long FindPhysicsMotion(long physics, long actor, List<RuntimeGuard> guards)
         {
             try
             {
                 var bodyGuards = new List<RuntimeGuard>();
+                Capture(bodyGuards, physics);
                 if (Capture(bodyGuards, physics + 0x18) != actor) return 0;
-                long id = Capture(bodyGuards, physics + 0x50, 4);
+                long bodyId = Capture(bodyGuards, physics + 0x50, 4);
                 long world = Pointer(bodyGuards, Base + 0x1A5C160);
                 if (Capture(bodyGuards, physics + 0x58) != world) return 0;
+                long bodies = Pointer(bodyGuards, world + 0x20);
+                long bodyCapacity = Capture(bodyGuards, world + 0x28, 4);
+                if (bodyId == 0 || bodyId >= bodyCapacity || (bodies & 15) != 0) return 0;
+                // The shape's body ID and its solver motion ID can differ, especially for vehicles.
+                long body = bodies + 144 * bodyId;
+                if (Capture(bodyGuards, body + 0x60, 4) != bodyId || (Capture(bodyGuards, body + 0x88) & ~1L) != actor) return 0;
+                long motionId = Capture(bodyGuards, body + 0x68, 4);
                 long table = Pointer(bodyGuards, world + 0x18);
-                long bodies = Pointer(bodyGuards, table + 8);
-                long capacity = Capture(bodyGuards, table + 0x10, 4);
-                if (id == 0 || id >= capacity || (bodies & 15) != 0) return 0;
-                // Havok stores 128-byte bodies, each with its own ID and a position at offset zero.
-                long body = bodies + 128 * id;
-                if (Capture(bodyGuards, body + 0x28, 4) != id || !Vector(body).All(Finite) || !Matches(bodyGuards)) return 0;
+                long motions = Pointer(bodyGuards, table + 8);
+                long motionCapacity = Capture(bodyGuards, table + 0x10, 4);
+                if (motionId == 0 || motionId >= motionCapacity || (motions & 15) != 0) return 0;
+                long motion = motions + 128 * motionId;
+                if (Capture(bodyGuards, motion + 0x28, 4) != bodyId || !Vector(motion).All(Finite) || !Matches(bodyGuards)) return 0;
                 guards.AddRange(bodyGuards);
-                return body;
+                return motion;
             }
             catch (Win32Exception) { return 0; }
             catch (InvalidOperationException) { return 0; }

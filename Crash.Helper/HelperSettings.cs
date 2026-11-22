@@ -53,6 +53,7 @@ namespace Crash.Helper
         [DataMember] public bool CameraInvertMouseY { get; set; }
         [DataMember] public float PositionXYZSpeed { get; set; } = DefaultPositionXYZSpeed;
         [DataMember] public bool ResetCameraWhenPositionTP { get; set; } = true;
+        // Version 1 stores position speed and camera follow deadzone in engine units.
         [DataMember] private int TransformUnitsVersion = 1;
         [DataMember] public float CameraXYZSpeed { get; set; } = DefaultCameraXYZSpeed;
         [DataMember] public float CameraYawPitchSpeed { get; set; } = 0.03f;
@@ -220,7 +221,9 @@ namespace Crash.Helper
                 }
             }
             else document = new XDocument(new XElement("root", new XAttribute("type", "object")));
-            document.Root.Element("CameraFollowScale")?.Remove();
+            document.Root.Elements("CameraFollowScale").Remove();
+            if (document.Root.Element(nameof(AutoUpdate)) == null)
+                document.Root.Add(new XElement(nameof(AutoUpdate), new XAttribute("type", "boolean"), "true"));
             var setting = new XElement(name, new XAttribute("type", type), value);
             var previous = document.Root.Element(name);
             if (previous == null) document.Root.Add(setting);

@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Crash.Helper.Memory.Runtime;
@@ -11,10 +12,15 @@ namespace Crash.Helper.Memory.Respawn
     {
         private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
         // A positive override is consumed by the native death animation graph.
-        private static readonly byte[] ShortDuration = BitConverter.GetBytes(0.001f);
+        private static readonly byte[] ShortDuration = BitConverter.GetBytes(RuntimeMemory.ShortDeathDuration);
         private static readonly long ShortDurationBits = BitConverter.ToUInt32(ShortDuration, 0);
         private RuntimeMemory memory;
-        private DeathAnimationDuration duration;
+        private DeathAnimationVariable duration, bonusRound;
+        private DeathSequenceTimings specialAnimations;
+        private BonusFailureTiming bonusFailureTiming;
+        private BonusCountPatch bonusCountPatch;
+        private bool bonusFailureTimingApplied;
+        private long nextSpecialLookup, nextBonusFailureLookup;
         private byte[] original;
         private CancellationTokenSource cancellation;
         private Task worker;
@@ -38,7 +44,16 @@ namespace Crash.Helper.Memory.Respawn
                         catch (Exception ex) { HelperLog.Error("Stop instant respawn worker", ex); }
                         cancellation.Dispose(); cancellation = null; worker = null;
                     }
-                    RestoreDuration();
+                    try { RestoreDuration(); }
+                    finally
+                    {
+                        try { RestoreTimings(specialAnimations); }
+                        finally { ResetBonusFailureTiming(); }
+                    }
+                    specialAnimations = null;
+                    bonusCountPatch = null;
+                    nextSpecialLookup = nextBonusFailureLookup = 0;
+                    bonusRound = null;
                     memory?.Dispose(); memory = null;
                     if (!enabled) return;
                     memory = new RuntimeMemory(process);
@@ -51,7 +66,11 @@ namespace Crash.Helper.Memory.Respawn
                             try
                             {
                                 if (memory.Process.HasExited) break;
-                                UpdateDuration(); reported = false;
+                                UpdateDuration();
+                                UpdateSpecialAnimations();
+                                memory.ShortenDeathPlayback(specialAnimations);
+                                UpdateBonusFailureTiming();
+                                reported = false;
                             }
                             catch (Win32Exception) { /* The variable store can disappear during a level transition. */ }
                             catch (InvalidOperationException ex)
@@ -117,8 +136,112 @@ namespace Crash.Helper.Memory.Respawn
             original = null;
         }
 
-        private bool SameDuration(DeathAnimationDuration other) => other != null && duration != null &&
+        private bool SameDuration(DeathAnimationVariable other) => other != null && duration != null &&
             other.Address == duration.Address && other.Definition == duration.Definition;
+
+        private void UpdateSpecialAnimations()
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now < nextSpecialLookup) return;
+            nextSpecialLookup = now + Stopwatch.Frequency / 2;
+            if (specialAnimations != null)
+            {
+                if (memory.Matches(specialAnimations.OwnerGuards) && memory.Matches(specialAnimations.SettingGuards)) return;
+                RestoreTimings(specialAnimations);
+                specialAnimations = null;
+            }
+            if (bonusRound == null || !memory.Matches(bonusRound.Guards))
+                bonusRound = memory.FindBonusRoundActive();
+            var next = memory.FindSpecialDeathTimings(bonusRound);
+            if (next != null && (next.Timings.Count == 0 || ApplyTimings(next) || next.PlaybackTimers.Count > 0)) specialAnimations = next;
+        }
+
+        private void UpdateBonusFailureTiming()
+        {
+            if (bonusRound == null || !memory.Matches(bonusRound.Guards) || memory.Number(bonusRound.Address, 1) != 1)
+            {
+                ResetBonusFailureTiming();
+                return;
+            }
+            bool died = memory.LocalPlayerDied();
+            if (bonusFailureTimingApplied && !died) ResetBonusFailureTiming();
+            if (bonusFailureTimingApplied) return;
+
+            long now = Stopwatch.GetTimestamp();
+            if (bonusFailureTiming == null && now >= nextBonusFailureLookup)
+            {
+                nextBonusFailureLookup = now + Stopwatch.Frequency / 2;
+                bonusFailureTiming = memory.FindBonusFailureTiming();
+                if (bonusFailureTiming?.Counters.Count == 3)
+                {
+                    try
+                    {
+                        if (bonusCountPatch == null) bonusCountPatch = new BonusCountPatch(memory);
+                        bonusCountPatch.Configure(bonusFailureTiming, bonusRound);
+                    }
+                    catch (InvalidOperationException ex) { HelperLog.Error("Configure bonus failure tally", ex); }
+                }
+            }
+            if (died && bonusFailureTiming != null)
+            {
+                bonusFailureTimingApplied = ApplyTimings(bonusFailureTiming.Delays, failureOnly: true);
+                if (!bonusFailureTimingApplied) ResetBonusFailureTiming();
+            }
+        }
+
+        private void ResetBonusFailureTiming()
+        {
+            try { bonusCountPatch?.Dispose(); }
+            finally
+            {
+                if (bonusFailureTimingApplied) RestoreTimings(bonusFailureTiming.Delays);
+            }
+            bonusFailureTimingApplied = false;
+            bonusFailureTiming = null;
+        }
+
+        private bool ApplyTimings(DeathSequenceTimings binding, bool failureOnly = false)
+        {
+            bool applied = false;
+            memory.WhilePaused(() =>
+            {
+                if (!memory.Matches(binding.OwnerGuards) || !memory.Matches(binding.SettingGuards)) return;
+                if (failureOnly && (!memory.Matches(bonusRound.Guards) || memory.Number(bonusRound.Address, 1) != 1 || !memory.LocalPlayerDied())) return;
+                var changed = binding.Timings.Where(clip => memory.Read(clip.Address, 4).SequenceEqual(clip.Original)).ToArray();
+                int written = 0;
+                try
+                {
+                    for (; written < changed.Length; written++)
+                        memory.Write(changed[written].Address, changed[written].Shortened);
+                    binding.Timings.Clear();
+                    binding.Timings.AddRange(changed);
+                    applied = written != 0;
+                }
+                catch
+                {
+                    for (int i = written - 1; i >= 0; i--)
+                        memory.Write(changed[i].Address, changed[i].Original);
+                    throw;
+                }
+            });
+            return applied;
+        }
+
+        private void RestoreTimings(DeathSequenceTimings binding)
+        {
+            if (binding == null || binding.Timings.Count == 0 || memory.Process.HasExited) return;
+            try
+            {
+                memory.WhilePaused(() =>
+                {
+                    if (!memory.Matches(binding.SettingGuards)) return;
+                    foreach (var clip in binding.Timings)
+                        if (memory.Read(clip.Address, 4).SequenceEqual(clip.Shortened))
+                            memory.Write(clip.Address, clip.Original);
+                });
+            }
+            catch (Win32Exception) when (memory.Process.HasExited) { }
+        }
 
         public void Dispose() => ConfigureAsync(null, null, false).GetAwaiter().GetResult();
     }

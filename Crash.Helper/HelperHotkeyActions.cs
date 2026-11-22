@@ -63,6 +63,7 @@ namespace Crash.Helper
             for (int i = 0; i < hotkeys.Count; i++)
                 hotkeys[i].Group = i < 6 ? "Data" : i < 12 ? "Level" : i < 25 ? "Position" : "Camera";
             hotkeys.Add(new Hotkey("Disable fade write", KeyModifiers.None, 0, others.ToggleFade) { Group = "Others" });
+            hotkeys.Add(new Hotkey("Instant respawn", KeyModifiers.None, 0, others.ToggleInstantRespawn) { Group = "Others" });
             return hotkeys;
         }
 

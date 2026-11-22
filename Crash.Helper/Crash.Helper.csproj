@@ -191,6 +191,7 @@
     <Compile Include="Memory\Runtime\RuntimeMemory.Camera.cs" />
     <Compile Include="Memory\Runtime\RuntimeMemory.StageCameras.cs" />
     <Compile Include="Memory\Runtime\RuntimeMemory.DeathAnimation.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.BonusDeath.cs" />
     <Compile Include="Memory\Runtime\PlayerBinding.cs" />
     <Compile Include="Memory\Runtime\RuntimeCode.cs" />
     <Compile Include="Memory\Position\PositionCommandPatch.cs" />
@@ -200,6 +201,7 @@
     <Compile Include="Memory\Fade\FadePatch.cs" />
     <Compile Include="Memory\Fade\FadeMemory.cs" />
     <Compile Include="Memory\Fade\FadeService.cs" />
+    <Compile Include="Memory\Respawn\BonusCountPatch.cs" />
     <Compile Include="Memory\Respawn\RespawnService.cs" />
     <Compile Include="Controls\OthersControl.cs">
       <SubType>Component</SubType>
