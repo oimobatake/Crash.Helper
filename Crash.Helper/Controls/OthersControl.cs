@@ -15,7 +15,6 @@ namespace Crash.Helper.Controls
         private readonly FadeService service = new FadeService();
         private readonly CheckBox instantRespawn = new CheckBox { Text = "Instant respawn", AutoSize = true };
         private readonly RespawnService respawnService = new RespawnService();
-        private readonly ToolTip tips = new ToolTip();
         private Process process;
         private GameMemoryProfile profile;
         private bool closing;
@@ -29,7 +28,6 @@ namespace Crash.Helper.Controls
             instantRespawn.Location = new Point(disableFade.Right + 12, disableFade.Top);
             Controls.Add(instantRespawn);
             instantRespawn.CheckedChanged += (s, e) => ConfigureRespawn();
-            tips.SetToolTip(instantRespawn, "Shorten death animations and bonus failure tallies (Steam).");
             disableFade.CheckedChanged += (s, e) =>
             {
                 FadeWriteDisabledChanged?.Invoke(disableFade.Checked);
@@ -99,7 +97,7 @@ namespace Crash.Helper.Controls
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { closing = true; service.Dispose(); respawnService.Dispose(); tips.Dispose(); }
+            if (disposing) { closing = true; service.Dispose(); respawnService.Dispose(); }
             base.Dispose(disposing);
         }
     }
