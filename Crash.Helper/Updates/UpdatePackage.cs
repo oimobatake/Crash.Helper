@@ -1,6 +1,8 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
@@ -17,9 +19,12 @@ namespace Crash.Helper.Updates
         [DataMember] internal long Size;
         [DataMember] internal int ParentId;
         [DataMember] internal long ParentStartTicks;
+        [DataMember(EmitDefaultValue = false)] internal string Phase;
         internal string DirectoryPath;
+        internal string Id => new DirectoryInfo(DirectoryPath).Name;
         internal string PayloadPath => Path.Combine(DirectoryPath, "package.exe");
         internal string ManifestPath => Path.Combine(DirectoryPath, "update.json");
+        internal string PreviousPath => Path.Combine(DirectoryPath, "previous.exe");
 
         internal static string Hash(string path)
         {
@@ -41,13 +46,41 @@ namespace Crash.Helper.Updates
 
         internal void Save()
         {
-            using (var stream = File.Create(ManifestPath))
+            string temporary = ManifestPath + ".tmp";
+            using (var stream = File.Create(temporary))
+            {
                 new DataContractJsonSerializer(typeof(UpdatePackage)).WriteObject(stream, this);
+                stream.Flush(true);
+            }
+            MoveInPlace(temporary, ManifestPath, overwrite: true);
         }
+
+        internal void SetPhase(string phase) { Phase = phase; Save(); }
+
+        internal static void CopyFlushed(string source, string destination)
+        {
+            using (var input = File.OpenRead(source))
+            using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+        }
+
+        internal static void MoveInPlace(string source, string destination, bool overwrite)
+        {
+            const uint writeThrough = 8, replaceExisting = 1;
+            if (!MoveFileEx(source, destination, writeThrough | (overwrite ? replaceExisting : 0)))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool MoveFileEx(string existingPath, string newPath, uint flags);
 
         internal static UpdatePackage Load(string directory)
         {
-            using (var stream = File.OpenRead(Path.Combine(directory, "update.json")))
+            using (var stream = new FileStream(Path.Combine(directory, "update.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
             {
                 var package = (UpdatePackage)new DataContractJsonSerializer(typeof(UpdatePackage)).ReadObject(stream);
                 if (package == null) throw new InvalidDataException("The update manifest is empty.");
