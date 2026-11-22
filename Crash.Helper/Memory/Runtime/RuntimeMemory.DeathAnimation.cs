@@ -21,23 +21,13 @@ namespace Crash.Helper.Memory.Runtime
     {
         internal readonly long Field;
         internal readonly float MinimumPlayback;
-        internal readonly long ClipField;
-        internal readonly string ExpectedClip;
-        internal readonly float ExpectedDuration;
-        internal readonly long ForcedHoldField, AttackerField;
-        internal readonly long[] ChaseActorFields;
+        internal readonly bool RequiresPlayerDeath;
 
-        internal DeathSequenceTimer(long field, float minimumPlayback, long clipField = 0, string expectedClip = null,
-            float expectedDuration = 0, long forcedHoldField = 0, long attackerField = 0, long[] chaseActorFields = null)
+        internal DeathSequenceTimer(long field, float minimumPlayback, bool requiresPlayerDeath)
         {
             Field = field;
             MinimumPlayback = minimumPlayback;
-            ClipField = clipField;
-            ExpectedClip = expectedClip;
-            ExpectedDuration = expectedDuration;
-            ForcedHoldField = forcedHoldField;
-            AttackerField = attackerField;
-            ChaseActorFields = chaseActorFields;
+            RequiresPlayerDeath = requiresPlayerDeath;
         }
     }
 
@@ -58,9 +48,6 @@ namespace Crash.Helper.Memory.Runtime
     {
         private const string VehicleDamageManager = "Scripts.Graph.Crash_Vehicle_Damage_Manager";
         private const string DamageManager = "Scripts.Graph.Crash_DamageManager";
-        private const string BoulderScript = "Scripts.Graph.Crash_Boulder";
-        private const string ChaseHazard = "Scripts.Graph.Hazard_HavokBased_Chase_Behavior";
-        private const string UnBearableLevel = "crash2/l215_unbearable/l215_unbearable";
         private const string BoardRider = "Scripts.Graph.Crash_Ride_Board";
         private const string BearRider = "Scripts.Graph.Crash_Ride_Bear";
         private const string HogRider = "Scripts.Graph.Crash_Ride_Hog";
@@ -76,15 +63,6 @@ namespace Crash.Helper.Memory.Runtime
         private static readonly Dictionary<string, Dictionary<string, float>> RideDeathFadeOverlap =
             new Dictionary<string, Dictionary<string, float>>(StringComparer.Ordinal)
         {
-            [BearRider] = new Dictionary<string, float>(StringComparer.Ordinal)
-            {
-                ["Ride_Bear_Death_Ice"] = 1f,
-                ["Ride_Bear_Death_Ice_NoBear"] = 1f,
-                ["Ride_Bear_Death_Angel_Bear"] = 1f,
-                ["Death_Electrocuted"] = 1f,
-                ["Ride_Bear_Death_Nitro"] = 0.85f,
-                ["Ride_Bear_Death_Impact"] = 0.85f
-            },
             [HogRider] = new Dictionary<string, float>(StringComparer.Ordinal)
             {
                 ["Ride_Hog_Death_End"] = 0f,
@@ -199,16 +177,15 @@ namespace Crash.Helper.Memory.Runtime
                 }
             }
             var components = List(actorComponents, playerGuards, 128, false);
-            long behavior = 0, damageManager = 0;
-            bool hasBoulderScript = false;
+            long behavior = 0;
             var rideClips = new Dictionary<string, (float FadeOverlap, long Rider)>(StringComparer.Ordinal);
             foreach (long component in components)
             {
                 if (component == 0) continue;
                 string type = TypeName(component);
                 if (type == "CBehaviorComponent") behavior = component;
-                if (type == DamageManager) damageManager = component;
-                if (type == BoulderScript) hasBoulderScript = true;
+                if (type == DamageManager && !inBonus)
+                    AddPlaybackTimers(result, actor, component, 0, true, "InternalStore__timer_id_93wtj7b0");
                 if (type == BoardRider) AddBoardDeathTimer(result, component);
                 if (type == VehicleDamageManager)
                 {
@@ -216,19 +193,21 @@ namespace Crash.Helper.Memory.Runtime
                     ridingManagedVehicle = true;
                 }
                 if (type == BearRider)
-                    AddPlaybackTimers(result, actor, component, 0, "InternalStore__timer_id_x3bexpi9");
+                {
+                    // The fatal-impact fallback already runs the normal dismount and death completion without landing.
+                    AddPlaybackTimers(result, actor, component, 0, false, "InternalStore__timer_id_9o02ny91", "InternalStore__timer_id_x3bexpi9");
+                }
                 // This hold starts after the wall-death graph has obtained the ground-query result.
                 if (type == TigerRider)
-                    AddPlaybackTimers(result, actor, component, 0, "InternalStore__timer_id_tfzog0jh");
+                    AddPlaybackTimers(result, actor, component, 0, false, "InternalStore__timer_id_tfzog0jh");
                 if (RideImpactLift.TryGetValue(type, out var lift))
                     AddRideImpactLiftOverride(result, component, type, lift.Field, lift.Amount);
                 if (RideDeathFadeOverlap.TryGetValue(type, out var clipsForRide))
                     foreach (var clip in clipsForRide) rideClips[clip.Key] = (clip.Value, component);
             }
-            if (!inBonus && hasBoulderScript && damageManager != 0)
-                AddChaseDeathTimers(result, actor, damageManager);
             if ((rideClips.Count == 0 && !inBonus && !ridingManagedVehicle) || behavior == 0)
-                return result.PlaybackTimers.Count > 0 && Matches(playerGuards) ? result : null;
+                return (result.Timings.Count > 0 || result.PlaybackTimers.Count > 0) &&
+                    Matches(playerGuards) && Matches(result.SettingGuards) ? result : null;
 
             long character = Pointer(playerGuards, behavior + 0x38, allowMissing: true);
             if (character == 0) return null;
@@ -274,7 +253,7 @@ namespace Crash.Helper.Memory.Runtime
                         result.Timings.Add(new DeathSequenceTiming(clip + 0x18, original, shortened));
                         // Let both actors fall together before the pit callback stops the mount's motion.
                         if (RideFallTimers.TryGetValue(name, out string fallTimer))
-                            AddPlaybackTimers(result, actor, rideClip.Rider, Math.Min(original, MaximumSharedFallPlayback), fallTimer);
+                            AddPlaybackTimers(result, actor, rideClip.Rider, Math.Min(original, MaximumSharedFallPlayback), false, fallTimer);
                     }
                 }
                 if (shortenPlayback) FindDeathClipPlayback(result, clip, name);
@@ -283,66 +262,7 @@ namespace Crash.Helper.Memory.Runtime
         }
 
         private void AddVehicleDeathTimers(DeathSequenceTimings result, long actor, long component) =>
-            AddPlaybackTimers(result, actor, component, 0, "InternalStore__timer_id_mqbq83dm", "InternalStore__timer_id_eb4t7h23");
-
-        private void AddChaseDeathTimers(DeathSequenceTimings result, long actor, long component)
-        {
-            var fields = Fields(component);
-            if (!fields.TryGetValue("InternalStore__timer_id_93wtj7b0", out int timerOffset) ||
-                !fields.TryGetValue("deathClip", out int clipOffset)) return;
-            var guards = result.OwnerGuards;
-            Capture(guards, component);
-            if (Capture(guards, component + 0x18) != actor) return;
-
-            // Boulder deaths set a five-second hold. Leaving the death state runs the boulder's effect cleanup.
-            long timer = component + timerOffset, clip = component + clipOffset;
-            result.PlaybackTimers.Add(new DeathSequenceTimer(timer, 0, clip, "Death_Boulder", 5f));
-
-            if (Text(Base + 0x1A5C6E0) != UnBearableLevel ||
-                !fields.TryGetValue("Attacker", out int attackerOffset) ||
-                !fields.TryGetValue("Bool_id_zniylig1", out int forcedHoldOffset)) return;
-            long[] chaseActors = FindPapaBearActorFields(guards);
-            // The bear plays an angel animation while the damage manager retains its default clip name.
-            // The manager marks the forced hold until its timer callback finishes.
-            if (chaseActors.Length > 0)
-                result.PlaybackTimers.Add(new DeathSequenceTimer(timer, 0, expectedDuration: 2f, forcedHoldField: component + forcedHoldOffset,
-                    attackerField: component + attackerOffset, chaseActorFields: chaseActors));
-        }
-
-        private long[] FindPapaBearActorFields(List<RuntimeGuard> guards)
-        {
-            long manager = Number(Base + 0x1A74BF8);
-            if (manager == 0) return Array.Empty<long>();
-            Type(manager, "CEntityManager");
-            long callbacks = Number(manager + 0x18);
-            if (callbacks == 0) return Array.Empty<long>();
-            Type(callbacks, "CEntityFrameCallbackList");
-
-            var owners = new HashSet<long>();
-            var lookup = new List<RuntimeGuard>();
-            var actors = new List<long>();
-            foreach (long callback in List(callbacks, lookup, 8192, false))
-            {
-                if (callback == 0) continue;
-                long owner = Number(callback + 0x18);
-                if (owner == 0 || !owners.Add(owner)) continue;
-                string type = TypeName(owner);
-                if (type != "CActor" && type != "CEntity" && type != "CGameEntity") continue;
-                long components = Number(owner + 0x18);
-                if (components == 0) continue;
-                lookup.Clear();
-                foreach (long hazard in List(components, lookup, 128, false))
-                {
-                    if (hazard == 0 || TypeName(hazard) != ChaseHazard || Number(hazard + 0x18) != owner ||
-                        !Fields(hazard).TryGetValue("SpawnedEntity_id_8b08046u", out int offset)) continue;
-                    Capture(guards, hazard);
-                    if (Capture(guards, hazard + 0x18) != owner) return Array.Empty<long>();
-                    // Check the live handle when damage arrives, since the chase script spawns a new actor on each attempt.
-                    actors.Add(hazard + offset);
-                }
-            }
-            return actors.ToArray();
-        }
+            AddPlaybackTimers(result, actor, component, 0, false, "InternalStore__timer_id_mqbq83dm", "InternalStore__timer_id_eb4t7h23");
 
         private void AddRideImpactLiftOverride(DeathSequenceTimings result, long rider, string type, string field, float original)
         {
@@ -372,13 +292,14 @@ namespace Crash.Helper.Memory.Runtime
             {
                 if (component != 0 && TypeName(component) == "Scripts.Graph.Ride_Board_Manager")
                 {
-                    AddPlaybackTimers(result, board, component, 0, "InternalStore__timer_id_4fuy6yjm");
+                    AddPlaybackTimers(result, board, component, 0, false, "InternalStore__timer_id_4fuy6yjm");
                     return;
                 }
             }
         }
 
-        private void AddPlaybackTimers(DeathSequenceTimings result, long actor, long component, float minimumPlayback, params string[] names)
+        private void AddPlaybackTimers(DeathSequenceTimings result, long actor, long component, float minimumPlayback,
+            bool requiresPlayerDeath, params string[] names)
         {
             if (Number(component + 0x18) != actor) return;
             var guards = result.OwnerGuards;
@@ -386,7 +307,8 @@ namespace Crash.Helper.Memory.Runtime
             if (Capture(guards, component + 0x18) != actor) return;
             var fields = Fields(component);
             foreach (string name in names)
-                if (fields.TryGetValue(name, out int offset)) result.PlaybackTimers.Add(new DeathSequenceTimer(component + offset, minimumPlayback));
+                if (fields.TryGetValue(name, out int offset))
+                    result.PlaybackTimers.Add(new DeathSequenceTimer(component + offset, minimumPlayback, requiresPlayerDeath));
         }
 
         internal void ShortenDeathPlayback(DeathSequenceTimings binding)
@@ -413,28 +335,8 @@ namespace Crash.Helper.Memory.Runtime
             float remaining = BitConverter.ToSingle(state, 8);
             if (!Finite(remaining) || remaining <= ShortDeathDuration) return false;
             float duration = BitConverter.ToSingle(state, 0);
-            if (playback.ExpectedDuration > 0 && (duration != playback.ExpectedDuration || !LocalPlayerDied())) return false;
-            if (playback.ClipField != 0)
-            {
-                long clip = Number(playback.ClipField);
-                if (clip == 0 || Text(clip) != playback.ExpectedClip) return false;
-            }
-            if (playback.ForcedHoldField != 0 && Number(playback.ForcedHoldField, 1) != 1) return false;
-            if (playback.AttackerField != 0 && !IsChaseAttacker(playback)) return false;
+            if (playback.RequiresPlayerDeath && !LocalPlayerDied()) return false;
             return playback.MinimumPlayback <= 0 || (Finite(duration) && duration - remaining >= playback.MinimumPlayback);
-        }
-
-        private bool IsChaseAttacker(DeathSequenceTimer playback)
-        {
-            long attacker = Number(playback.AttackerField);
-            if (attacker == 0) return false;
-            long actor = Number(attacker + 0x28);
-            foreach (long field in playback.ChaseActorFields)
-            {
-                long chaser = Number(field);
-                if (chaser != 0 && (chaser == attacker || (actor != 0 && Number(chaser + 0x28) == actor))) return true;
-            }
-            return false;
         }
 
         private void FindDeathClipPlayback(DeathSequenceTimings binding, long clip, string name)

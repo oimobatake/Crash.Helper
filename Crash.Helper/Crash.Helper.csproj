@@ -202,6 +202,7 @@
     <Compile Include="Memory\Fade\FadeMemory.cs" />
     <Compile Include="Memory\Fade\FadeService.cs" />
     <Compile Include="Memory\Respawn\BonusCountPatch.cs" />
+    <Compile Include="Memory\Respawn\CheckpointFadePatch.cs" />
     <Compile Include="Memory\Respawn\RespawnService.cs" />
     <Compile Include="Controls\OthersControl.cs">
       <SubType>Component</SubType>

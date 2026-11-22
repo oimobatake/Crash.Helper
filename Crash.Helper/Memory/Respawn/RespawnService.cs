@@ -19,6 +19,7 @@ namespace Crash.Helper.Memory.Respawn
         private DeathSequenceTimings specialAnimations;
         private BonusFailureTiming bonusFailureTiming;
         private BonusCountPatch bonusCountPatch;
+        private CheckpointFadePatch checkpointFadePatch;
         private bool bonusFailureTimingApplied;
         private long nextSpecialLookup, nextBonusFailureLookup;
         private byte[] original;
@@ -48,7 +49,11 @@ namespace Crash.Helper.Memory.Respawn
                     finally
                     {
                         try { RestoreTimings(specialAnimations); }
-                        finally { ResetBonusFailureTiming(); }
+                        finally
+                        {
+                            try { ResetBonusFailureTiming(); }
+                            finally { checkpointFadePatch?.Dispose(); checkpointFadePatch = null; }
+                        }
                     }
                     specialAnimations = null;
                     bonusCountPatch = null;
@@ -57,6 +62,13 @@ namespace Crash.Helper.Memory.Respawn
                     memory?.Dispose(); memory = null;
                     if (!enabled) return;
                     memory = new RuntimeMemory(process);
+                    try { checkpointFadePatch = new CheckpointFadePatch(memory); }
+                    catch
+                    {
+                        memory.Dispose();
+                        memory = null;
+                        throw;
+                    }
                     cancellation = new CancellationTokenSource(); var token = cancellation.Token;
                     worker = Task.Run(async () =>
                     {
