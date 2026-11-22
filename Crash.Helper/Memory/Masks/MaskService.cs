@@ -14,7 +14,8 @@ namespace Crash.Helper.Memory.Masks
         private readonly Queue<Tuple<int, MaskBinding>> inputs = new Queue<Tuple<int, MaskBinding>>();
         private readonly MaskFreezePolicy policy = new MaskFreezePolicy();
         private readonly Task worker;
-        private int processId, storedMasks, revision;
+        private Process targetProcess;
+        private int storedMasks, revision;
         private bool freeze, formOnHit, disposed, manualTarget;
         private MaskSnapshot latest = MaskSnapshot.Unavailable;
         private int? pausedTarget;
@@ -40,10 +41,9 @@ namespace Crash.Helper.Memory.Masks
             lock (gate)
             {
                 if (disposed) return;
-                int id = process?.Id ?? 0;
-                if (processId == id && freeze == frozen && storedMasks == stored && formOnHit == form) return;
-                if (id != processId || form != formOnHit || !latest.CanConfigure) ClearPausedTarget();
-                processId = id; freeze = frozen; storedMasks = Math.Max(0, Math.Min(3, stored)); formOnHit = form;
+                if (targetProcess == process && freeze == frozen && storedMasks == stored && formOnHit == form) return;
+                if (targetProcess != process || form != formOnHit || !latest.CanConfigure) ClearPausedTarget();
+                targetProcess = process; freeze = frozen; storedMasks = Math.Max(0, Math.Min(3, stored)); formOnHit = form;
                 manualTarget = false;
                 revision++; inputs.Clear();
             }
@@ -87,7 +87,7 @@ namespace Crash.Helper.Memory.Masks
             lock (gate)
             {
                 if (disposed) return worker;
-                processId = 0; revision++; inputs.Clear(); latest = MaskSnapshot.Unavailable;
+                targetProcess = null; revision++; inputs.Clear(); latest = MaskSnapshot.Unavailable;
                 ClearPausedTarget();
                 if (stopping == null) stopping = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 wake.Set(); return stopping.Task;
@@ -112,12 +112,17 @@ namespace Crash.Helper.Memory.Masks
         }
         private static void Close(ref MaskCommandPatch patch, ref MaskMemory memory)
         {
-            if (patch != null && !memory.Process.HasExited)
+            try
             {
-                patch.Cancel(); var watch = Stopwatch.StartNew();
-                while (patch.Pending && watch.ElapsedMilliseconds < 1000) { patch.Poll(); Thread.Sleep(1); }
+                if (patch != null && !memory.Process.HasExited)
+                {
+                    patch.Cancel(); var watch = Stopwatch.StartNew();
+                    while (patch.Pending && watch.ElapsedMilliseconds < 1000) { patch.Poll(); Thread.Sleep(1); }
+                }
+                patch?.Dispose();
             }
-            patch?.Dispose(); patch = null; memory?.Dispose(); memory = null;
+            catch (Exception ex) when (ProcessNative.ExitedDuringAccess(memory?.Process, ex)) { }
+            patch = null; memory?.Dispose(); memory = null;
         }
         private void Run()
         {
@@ -128,27 +133,26 @@ namespace Crash.Helper.Memory.Masks
             {
                 while (true)
                 {
-                    int id, generation, target; bool frozen, form, quit, explicitTarget;
-                    lock (gate) { id = processId; generation = revision; target = storedMasks; frozen = freeze; form = formOnHit; quit = disposed; explicitTarget = manualTarget; }
+                    Process game;
+                    int generation, target; bool frozen, form, quit, explicitTarget;
+                    lock (gate) { game = targetProcess; generation = revision; target = storedMasks; frozen = freeze; form = formOnHit; quit = disposed; explicitTarget = manualTarget; }
                     try
                     {
+                        if (game == null || quit || game.HasExited)
+                        {
+                            Close(ref patch, ref memory); CompleteStop(); Publish(MaskSnapshot.Unavailable);
+                            previousScene = null; pendingInput = null; policy.Reset(); lastError = null;
+                            if (quit) break;
+                            wake.WaitOne(); continue;
+                        }
+                        if (memory != null && (memory.Process.HasExited || memory.Process.Id != game.Id))
+                        { Close(ref patch, ref memory); previousScene = null; policy.Reset(); Publish(MaskSnapshot.Unavailable); }
                         if (generation != seenRevision)
                         {
                             if (patch != null && patch.Pending) { patch.Cancel(); if (patch.Pending) { wake.WaitOne(1); continue; } }
                             policy.Reset(); pendingInput = null; seenRevision = generation;
                         }
-                        if (memory != null && (memory.Process.HasExited || memory.Process.Id != id || quit))
-                        { Close(ref patch, ref memory); previousScene = null; policy.Reset(); Publish(MaskSnapshot.Unavailable); }
-                        if (id == 0 || quit)
-                        {
-                            Close(ref patch, ref memory); CompleteStop();
-                            if (quit) break;
-                            wake.WaitOne(); continue;
-                        }
-                        if (memory == null)
-                        {
-                            using (var targetProcess = Process.GetProcessById(id)) memory = new MaskMemory(targetProcess);
-                        }
+                        if (memory == null) memory = new MaskMemory(game);
                         var state = memory.Snapshot();
                         if (state.Binding == null || !state.Binding.SameScene(previousScene))
                         {
@@ -226,6 +230,7 @@ namespace Crash.Helper.Memory.Masks
                         patch?.RestoreWhenIdle();
                         lastError = null;
                     }
+                    catch (Exception ex) when (ProcessNative.ExitedDuringAccess(game, ex)) { continue; }
                     catch (Exception ex)
                     {
                         Publish(MaskSnapshot.Unavailable); policy.Reset(); previousScene = null;
@@ -238,7 +243,7 @@ namespace Crash.Helper.Memory.Masks
                             try { patch.Cancel(); patch.RestoreWhenIdle(); }
                             catch (Exception cancelError) { HelperLog.Error("Cancel mask event", cancelError); }
                         }
-                        if (id == 0 || quit) { CompleteStop(ex); if (quit) break; }
+                        if (game == null || quit) { CompleteStop(ex); if (quit) break; }
                     }
                     wake.WaitOne(patch?.Pending == true ? 1 : 8);
                 }
@@ -252,7 +257,7 @@ namespace Crash.Helper.Memory.Masks
         }
         public void Dispose()
         {
-            lock (gate) { if (disposed) return; disposed = true; processId = 0; inputs.Clear(); ClearPausedTarget(); }
+            lock (gate) { if (disposed) return; disposed = true; targetProcess = null; inputs.Clear(); ClearPausedTarget(); }
             wake.Set();
         }
     }

@@ -65,11 +65,16 @@ namespace Crash.Helper.Memory.Masks
         internal MaskMemory(Process target)
         {
             Process = System.Diagnostics.Process.GetProcessById(target.Id);
-            if (Process.MainModule.ModuleMemorySize != GameMemoryProfile.Steam.ModuleSize)
-            { Process.Dispose(); throw new NotSupportedException("Mask events are supported by the inspected Steam build only."); }
-            Base = Process.MainModule.BaseAddress.ToInt64();
-            Handle = ProcessNative.OpenProcess(0xC38, false, Process.Id);
-            if (Handle == IntPtr.Zero) { Process.Dispose(); ProcessNative.Check(false, "Open mask memory"); }
+            try
+            {
+                var module = Process.MainModule;
+                if (module.ModuleMemorySize != GameMemoryProfile.Steam.ModuleSize)
+                    throw new NotSupportedException("Mask events are supported by the inspected Steam build only.");
+                Base = module.BaseAddress.ToInt64();
+                Handle = ProcessNative.OpenProcess(0xC38, false, Process.Id);
+                ProcessNative.Check(Handle != IntPtr.Zero, "Open mask memory");
+            }
+            catch { Process.Dispose(); throw; }
         }
 
         internal byte[] Read(long address, int size)

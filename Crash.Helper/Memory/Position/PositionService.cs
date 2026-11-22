@@ -43,7 +43,9 @@ namespace Crash.Helper.Memory.Position
         {
             CompleteTeleport(false);
             ClearFreezeRelease();
-            enginePatch?.Dispose(); enginePatch = null;
+            try { enginePatch?.Dispose(); }
+            catch (Exception ex) when (ProcessNative.ExitedDuringAccess(engineMemory?.Process, ex)) { }
+            enginePatch = null;
             engineMemory?.Dispose(); engineMemory = null;
             engineBinding = null; enginePosition = null; engineManual = new float?[3]; engineElapsed = 0;
         }
@@ -83,11 +85,23 @@ namespace Crash.Helper.Memory.Position
             lock (sync)
             {
                 if (stopping) return;
+                if (target?.HasExited == true) target = null;
                 bool replaced = process == null ? target != null : target == null || process.Id != target.Id || process.HasExited;
                 if (replaced)
                 {
-                    process?.Dispose(); process = target == null ? null : Process.GetProcessById(target.Id);
-                    moduleBase = process == null ? 0 : process.MainModule.BaseAddress.ToInt64();
+                    Process next = null;
+                    long nextBase = 0;
+                    try
+                    {
+                        if (target != null)
+                        {
+                            next = Process.GetProcessById(target.Id);
+                            nextBase = next.MainModule.BaseAddress.ToInt64();
+                        }
+                    }
+                    catch (Exception ex) when (ProcessNative.ExitedDuringAccess(target, ex)) { next?.Dispose(); next = null; }
+                    catch { next?.Dispose(); throw; }
+                    process?.Dispose(); process = next; moduleBase = nextBase;
                 }
                 if (replaced || profile != memoryProfile)
                 {
@@ -406,6 +420,7 @@ namespace Crash.Helper.Memory.Position
                         previous = now;
                         try
                         {
+                            if (ticking && process.HasExited) { active = ticking = false; ReleaseEngine(); }
                             if (ticking && UsesEngine) wasActive = TickEngine(elapsed);
                             else
                             {
@@ -431,7 +446,12 @@ namespace Crash.Helper.Memory.Position
                               }
                             }
                         }
-                        catch (Exception ex) { CompleteTeleport(false); wasActive = false; HelperLog.Error("Update player position", ex); }
+                        catch (Exception ex)
+                        {
+                            CompleteTeleport(false); wasActive = false;
+                            if (ProcessNative.ExitedDuringAccess(process, ex)) { active = ticking = false; ReleaseEngine(); }
+                            else HelperLog.Error("Update player position", ex);
+                        }
                     }
                     if (ticking && !precise) precise = timeBeginPeriod(1) == 0;
                     else if (!ticking && precise) { timeEndPeriod(1); precise = false; }

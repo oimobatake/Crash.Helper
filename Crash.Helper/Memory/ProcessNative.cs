@@ -19,6 +19,18 @@ namespace Crash.Helper.Memory
         {
             if (!success) throw new Win32Exception(Marshal.GetLastWin32Error(), operation);
         }
+        internal static bool ExitedDuringAccess(Process process, Exception error)
+        {
+            if (process == null) return false;
+            try
+            {
+                // The game can unmap its modules just before Windows signals process exit.
+                return process.HasExited || ((error is Win32Exception || error is InvalidOperationException || error is ArgumentException) &&
+                    process.WaitForExit(100));
+            }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+        }
         [DllImport("kernel32.dll", SetLastError = true)] internal static extern IntPtr OpenProcess(uint access, bool inherit, int id);
         [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool CloseHandle(IntPtr handle);
         [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] data, UIntPtr size, out UIntPtr read);

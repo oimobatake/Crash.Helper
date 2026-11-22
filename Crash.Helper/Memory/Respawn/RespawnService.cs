@@ -36,7 +36,7 @@ namespace Crash.Helper.Memory.Respawn
                 try
                 {
                     if (version != Volatile.Read(ref generation)) return;
-                    enabled &= process != null && ReferenceEquals(profile, GameMemoryProfile.Steam);
+                    enabled &= process != null && ReferenceEquals(profile, GameMemoryProfile.Steam) && !process.HasExited;
                     if (enabled && memory != null && !memory.Process.HasExited && memory.Process.Id == process.Id && worker != null && !worker.IsCompleted) return;
                     if (cancellation != null)
                     {
@@ -45,22 +45,31 @@ namespace Crash.Helper.Memory.Respawn
                         catch (Exception ex) { HelperLog.Error("Stop instant respawn worker", ex); }
                         cancellation.Dispose(); cancellation = null; worker = null;
                     }
-                    try { RestoreDuration(); }
-                    finally
+                    try
                     {
-                        try { RestoreTimings(specialAnimations); }
+                        try { RestoreDuration(); }
                         finally
                         {
-                            try { ResetBonusFailureTiming(); }
-                            finally { checkpointFadePatch?.Dispose(); checkpointFadePatch = null; }
+                            try { RestoreTimings(specialAnimations); }
+                            finally
+                            {
+                                try { ResetBonusFailureTiming(); }
+                                finally { checkpointFadePatch?.Dispose(); checkpointFadePatch = null; }
+                            }
                         }
                     }
+                    catch (Exception ex) when (ProcessNative.ExitedDuringAccess(memory?.Process, ex)) { }
+                    duration = null;
+                    original = null;
                     specialAnimations = null;
+                    bonusFailureTiming = null;
+                    bonusFailureTimingApplied = false;
                     bonusCountPatch = null;
+                    checkpointFadePatch = null;
                     nextSpecialLookup = nextBonusFailureLookup = 0;
                     bonusRound = null;
                     memory?.Dispose(); memory = null;
-                    if (!enabled) return;
+                    if (!enabled || process.HasExited) return;
                     memory = new RuntimeMemory(process);
                     try { checkpointFadePatch = new CheckpointFadePatch(memory); }
                     catch
@@ -84,6 +93,7 @@ namespace Crash.Helper.Memory.Respawn
                                 UpdateBonusFailureTiming();
                                 reported = false;
                             }
+                            catch (Exception ex) when (ProcessNative.ExitedDuringAccess(memory.Process, ex)) { break; }
                             catch (Win32Exception) { /* The variable store can disappear during a level transition. */ }
                             catch (InvalidOperationException ex)
                             {
@@ -96,6 +106,7 @@ namespace Crash.Helper.Memory.Respawn
                         }
                     });
                 }
+                catch (Exception ex) when (ProcessNative.ExitedDuringAccess(process, ex)) { }
                 finally { gate.Release(); }
             });
         }

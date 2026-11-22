@@ -262,10 +262,11 @@ namespace Crash.Helper.Controls
             UpdateState();
             try
             {
-                await service.ConfigureAsync(available ? process : null, available ? profile : null,
+                var target = available && process != null && !process.HasExited ? process : null;
+                await service.ConfigureAsync(target, target == null ? null : profile,
                     freezeXYZ.Checked && !loading, freezeYawPitch.Checked && !loading);
                 if (version != generation || IsDisposed) return;
-                ready = available;
+                ready = target != null && !target.HasExited;
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)

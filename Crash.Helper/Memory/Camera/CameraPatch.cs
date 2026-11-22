@@ -26,14 +26,19 @@ namespace Crash.Helper.Memory.Camera
             this.moduleBase = moduleBase;
             this.profile = profile ?? throw new ArgumentNullException(nameof(profile));
             memory = new CameraProcessMemory(process, moduleBase, moduleSize, profile.CapturePattern);
-            if (ReferenceEquals(profile, CameraMemoryProfile.Steam) && moduleSize == GameMemoryProfile.Steam.ModuleSize)
-                owned = new CameraFramePatch(new Runtime.RuntimeMemory(process));
+            try
+            {
+                if (ReferenceEquals(profile, CameraMemoryProfile.Steam) && moduleSize == GameMemoryProfile.Steam.ModuleSize)
+                    owned = new CameraFramePatch(new Runtime.RuntimeMemory(process));
+            }
+            catch { memory.Dispose(); throw; }
             positionCode = moduleBase + profile.PositionCodeOffset;
             rotationCode = moduleBase + profile.RotationCodeOffset;
         }
 
         internal int ProcessId => memory.Process.Id;
-        internal bool HasExited => memory.Process.HasExited;
+        internal Process TargetProcess => memory.Process;
+        internal bool HasExited => TargetProcess.HasExited;
 
         internal void Enable(bool xyz, bool yawPitch, CancellationToken cancellation)
         {
@@ -217,7 +222,7 @@ namespace Crash.Helper.Memory.Camera
             }
             catch (Win32Exception ex)
             {
-                HelperLog.Error("Read pause menu for camera input", ex);
+                if (!ProcessNative.ExitedDuringAccess(TargetProcess, ex)) HelperLog.Error("Read pause menu for camera input", ex);
                 return true;
             }
         }
@@ -267,8 +272,15 @@ namespace Crash.Helper.Memory.Camera
 
         internal void Disable()
         {
-            if (owned != null) { owned.Disable(); installed = freezePosition = freezeRotation = false; return; }
             if (HasExited) { installed = freezePosition = freezeRotation = false; return; }
+            try { RestoreInstructions(); }
+            catch (Exception ex) when (ProcessNative.ExitedDuringAccess(TargetProcess, ex))
+            { installed = freezePosition = freezeRotation = false; }
+        }
+
+        private void RestoreInstructions()
+        {
+            if (owned != null) { owned.Disable(); installed = freezePosition = freezeRotation = false; return; }
             if (!installed && !freezePosition && !freezeRotation) return;
             memory.WhilePaused(() =>
             {

@@ -156,13 +156,22 @@ namespace Crash.Helper.Memory.Camera
                     {
                         try
                         {
+                            if (!active || patch.HasExited)
+                            {
+                                active = false;
+                                lock (sync) pendingMouseYaw = pendingMousePitch = 0;
+                                previous = now;
+                                nextUpdate = now + 0.008;
+                                continue;
+                            }
                             bool apply;
                             double mouseYaw = 0, mousePitch = 0;
                             float[] player = null;
                             if (source != null)
                             {
                                 try { player = source(); }
-                                catch (Exception ex) { HelperLog.Error("Read player position for camera follow", ex); }
+                                catch (Exception ex) when (!ProcessNative.ExitedDuringAccess(patch.TargetProcess, ex))
+                                { HelperLog.Error("Read player position for camera follow", ex); }
                             }
                             bool missing = source != null && player == null;
                             if (missing != followMissing) { follow.Reset(scale); followMissing = missing; }
@@ -183,7 +192,8 @@ namespace Crash.Helper.Memory.Camera
                         }
                         catch (Exception ex)
                         {
-                            HelperLog.Error("Move camera", ex);
+                            if (ProcessNative.ExitedDuringAccess(patch?.TargetProcess, ex)) active = false;
+                            else HelperLog.Error("Move camera", ex);
                             failed = true;
                             lock (sync) { directions = new int[5]; pendingMouseYaw = pendingMousePitch = 0; follow.Reset(followScale); }
                         }
@@ -225,8 +235,9 @@ namespace Crash.Helper.Memory.Camera
                     entered = true;
                     request.Token.ThrowIfCancellationRequested();
                     active = false;
-                    if (process == null || profile == null) { patch?.Disable(); return; }
-                    if (patch != null && (patch.HasExited || patch.ProcessId != process.Id)) { patch.Dispose(); patch = null; }
+                    if (patch?.HasExited == true) { patch.Dispose(); patch = null; }
+                    if (process == null || profile == null || process.HasExited) { patch?.Disable(); return; }
+                    if (patch != null && patch.ProcessId != process.Id) { patch.Dispose(); patch = null; }
                     if (patch == null) patch = new CameraPatch(process, profile);
                     try
                     {
@@ -237,6 +248,7 @@ namespace Crash.Helper.Memory.Camera
                             try { patch.Enable(xyz, yawPitch, request.Token); break; }
                             catch (CameraSignatureNotFoundException ex)
                             {
+                                if (patch.HasExited) return;
                                 Trace.WriteLine("Waiting for camera code: " + ex);
                                 await Task.Delay(1000, request.Token).ConfigureAwait(false);
                                 if (patch.HasExited) return;
@@ -245,6 +257,10 @@ namespace Crash.Helper.Memory.Camera
                         active = true;
                     }
                     catch { patch.Disable(); throw; }
+                }
+                catch (Exception ex) when (ProcessNative.ExitedDuringAccess(process, ex))
+                {
+                    if (patch?.HasExited == true) { patch.Dispose(); patch = null; }
                 }
                 finally
                 {
@@ -268,8 +284,9 @@ namespace Crash.Helper.Memory.Camera
                 try
                 {
                     lock (sync) if (version != generation) return null;
-                    return active ? patch.ReadValues() : null;
+                    return active && !patch.HasExited ? patch.ReadValues() : null;
                 }
+                catch (Exception ex) when (ProcessNative.ExitedDuringAccess(patch?.TargetProcess, ex)) { active = false; return null; }
                 finally { gate.Release(); }
             });
         }
@@ -285,12 +302,13 @@ namespace Crash.Helper.Memory.Camera
                 try
                 {
                     lock (sync) if (version != generation) return;
-                    if (active)
+                    if (active && !patch.HasExited)
                     {
                         patch.WriteValues(copy, relative, pauseGame);
                         if (followSource != null) follow.Reset(followScale);
                     }
                 }
+                catch (Exception ex) when (ProcessNative.ExitedDuringAccess(patch?.TargetProcess, ex)) { active = false; }
                 finally { gate.Release(); }
             });
         }
@@ -311,6 +329,7 @@ namespace Crash.Helper.Memory.Camera
                     }
                     if (active && patch != null && !patch.HasExited) patch.ReturnToPlayer();
                 }
+                catch (Exception ex) when (ProcessNative.ExitedDuringAccess(patch?.TargetProcess, ex)) { active = false; }
                 finally { gate.Release(); }
             });
         }

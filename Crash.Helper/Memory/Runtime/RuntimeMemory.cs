@@ -24,11 +24,16 @@ namespace Crash.Helper.Memory.Runtime
         internal RuntimeMemory(Process target)
         {
             Process = System.Diagnostics.Process.GetProcessById(target.Id);
-            if (Process.MainModule.ModuleMemorySize != GameMemoryProfile.Steam.ModuleSize)
-            { Process.Dispose(); throw new NotSupportedException("Engine transforms require the inspected Steam build."); }
-            Base = Process.MainModule.BaseAddress.ToInt64();
-            Handle = ProcessNative.OpenProcess(0xC38, false, Process.Id);
-            if (Handle == IntPtr.Zero) { Process.Dispose(); ProcessNative.Check(false, "Open engine transform memory"); }
+            try
+            {
+                var module = Process.MainModule;
+                if (module.ModuleMemorySize != GameMemoryProfile.Steam.ModuleSize)
+                    throw new NotSupportedException("Engine transforms require the inspected Steam build.");
+                Base = module.BaseAddress.ToInt64();
+                Handle = ProcessNative.OpenProcess(0xC38, false, Process.Id);
+                ProcessNative.Check(Handle != IntPtr.Zero, "Open engine transform memory");
+            }
+            catch { Process.Dispose(); throw; }
         }
         internal byte[] Read(long address, int size)
         {
