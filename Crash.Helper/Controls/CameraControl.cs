@@ -17,7 +17,7 @@ namespace Crash.Helper.Controls
         private readonly CameraService service = new CameraService();
         private readonly TextBox[] editors = new TextBox[5];
         private readonly string[] axes = { "X", "Y", "Z", "Yaw", "Pitch" };
-        private readonly CheckBox freezeXYZ, freezeYawPitch, followPlayer, orbitPlayer;
+        private readonly CheckBox freezeXYZ, freezeYawPitch, followPlayer, orbitCamera;
         // Orbit H, Orbit V, and Zoom (distance from the player in player units).
         private readonly TextBox[] orbitEditors = new TextBox[3];
         private const double OrbitStepDistance = 20;
@@ -139,9 +139,9 @@ namespace Crash.Helper.Controls
                 Controls.Add(editor);
                 AddMovementButtons(i + 5, editor, orbitAxes[i]);
             }
-            orbitPlayer = new CheckBox { Text = "Orbit Player", AutoSize = true, Left = 222, Top = 192 };
-            orbitPlayer.CheckedChanged += OnOrbitChanged;
-            Controls.Add(orbitPlayer);
+            orbitCamera = new CheckBox { Text = "Orbit Camera", AutoSize = true, Left = 222, Top = 192 };
+            orbitCamera.CheckedChanged += OnOrbitChanged;
+            Controls.Add(orbitCamera);
             MouseDown += (s, e) => EndEditing();
             foreach (Control control in Controls)
                 if (control is Label) control.MouseDown += (s, e) => EndEditing();
@@ -200,7 +200,7 @@ namespace Crash.Helper.Controls
             heldDirections = new int[5];
             heldOrbitDirections = new int[3];
             suppressChanges = true;
-            freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitPlayer.Checked = false;
+            freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitCamera.Checked = false;
             suppressChanges = false;
             Configure();
         }
@@ -210,7 +210,7 @@ namespace Crash.Helper.Controls
             if (suppressChanges) return;
             suppressChanges = true;
             if (!freezeXYZ.Checked) followPlayer.Checked = false;
-            if (!freezeXYZ.Checked || !freezeYawPitch.Checked) orbitPlayer.Checked = false;
+            if (!freezeXYZ.Checked || !freezeYawPitch.Checked) orbitCamera.Checked = false;
             suppressChanges = false;
             Configure();
         }
@@ -219,7 +219,7 @@ namespace Crash.Helper.Controls
         {
             if (suppressChanges) return;
             // Following writes the camera XYZ, which requires the game's position writer to be removed.
-            if (!followPlayer.Checked && orbitPlayer.Checked) orbitPlayer.Checked = false;
+            if (!followPlayer.Checked && orbitCamera.Checked) orbitCamera.Checked = false;
             if (followPlayer.Checked && !freezeXYZ.Checked) freezeXYZ.Checked = true;
             else UpdateMovement();
         }
@@ -227,7 +227,7 @@ namespace Crash.Helper.Controls
         private void OnOrbitChanged(object sender, EventArgs e)
         {
             if (suppressChanges) return;
-            if (!orbitPlayer.Checked) { UpdateMovement(); return; }
+            if (!orbitCamera.Checked) { UpdateMovement(); return; }
             // Orbiting writes both the position and the view direction.
             suppressChanges = true;
             bool reconfigure = !freezeXYZ.Checked || !freezeYawPitch.Checked;
@@ -237,7 +237,7 @@ namespace Crash.Helper.Controls
             else UpdateMovement();
         }
 
-        private bool OrbitActive => FollowActive && freezeYawPitch.Checked && orbitPlayer.Checked;
+        private bool OrbitActive => FollowActive && freezeYawPitch.Checked && orbitCamera.Checked;
 
         private bool FollowActive => !updateSuspended && available && ready && !changing && !closing && !loading && !playerDead && freezeXYZ.Checked && followPlayer.Checked;
 
@@ -301,7 +301,7 @@ namespace Crash.Helper.Controls
                 editors[i].Enabled = CanWrite(i);
                 if (!editors[i].Focused) UpdateEditor(i);
             }
-            freezeXYZ.Enabled = freezeYawPitch.Enabled = followPlayer.Enabled = orbitPlayer.Enabled = available && ready && !changing && !closing && !loading && !playerDead;
+            freezeXYZ.Enabled = freezeYawPitch.Enabled = followPlayer.Enabled = orbitCamera.Enabled = available && ready && !changing && !closing && !loading && !playerDead;
             for (int i = 0; i < orbitEditors.Length; i++)
             {
                 orbitEditors[i].Enabled = GroupEnabled && OrbitActive;
@@ -311,7 +311,7 @@ namespace Crash.Helper.Controls
             teleportButton.Enabled = saved != null && (CanWrite(0) || CanWrite(3));
             for (int axis = 0; axis < 8; axis++)
                 for (int side = 0; side < 2; side++)
-                    movementButtons[axis, side].Enabled = axis < 5 ? CanWrite(axis) && (axis >= 3 || !orbitPlayer.Checked) : CanToggleControls && OrbitActive;
+                    movementButtons[axis, side].Enabled = axis < 5 ? CanWrite(axis) && (axis >= 3 || !orbitCamera.Checked) : CanToggleControls && OrbitActive;
             UpdateMovement();
         }
 
@@ -362,7 +362,7 @@ namespace Crash.Helper.Controls
 
         internal void ToggleOrbit()
         {
-            if (CanToggleControls) orbitPlayer.Checked = !orbitPlayer.Checked;
+            if (CanToggleControls) orbitCamera.Checked = !orbitCamera.Checked;
         }
 
         private bool CanToggleControls => !updateSuspended && available && ready && !closing && !loading && !playerDead && GroupEnabled && !IsLoading();
@@ -373,7 +373,7 @@ namespace Crash.Helper.Controls
             var xyz = actions.FirstOrDefault(action => action.Label == "Control XYZ");
             var rotation = actions.FirstOrDefault(action => action.Label == "Control YawPitch");
             var follow = actions.FirstOrDefault(action => action.Label == "Follow Player");
-            var orbit = actions.FirstOrDefault(action => action.Label == "Orbit Player");
+            var orbit = actions.FirstOrDefault(action => action.Label == "Orbit Camera");
             bool sharedOrbit = orbit != null && (xyz != null || rotation != null);
             bool sharedFollow = follow != null && xyz != null;
             if (!sharedOrbit && !sharedFollow) return handled;
@@ -381,7 +381,7 @@ namespace Crash.Helper.Controls
             if (sharedOrbit && follow != null) handled.Add(follow);
             if (sharedFollow) { handled.Add(follow); handled.Add(xyz); }
             if (!CanToggleControls) return handled;
-            bool enabled = sharedOrbit ? !orbitPlayer.Checked : !followPlayer.Checked;
+            bool enabled = sharedOrbit ? !orbitCamera.Checked : !followPlayer.Checked;
             bool reconfigure = false;
             suppressChanges = true;
             if (xyz != null && handled.Contains(xyz)) { reconfigure |= freezeXYZ.Checked != enabled; freezeXYZ.Checked = enabled; }
@@ -389,7 +389,7 @@ namespace Crash.Helper.Controls
             if (follow != null && handled.Contains(follow)) followPlayer.Checked = enabled;
             if (sharedOrbit)
             {
-                orbitPlayer.Checked = enabled;
+                orbitCamera.Checked = enabled;
                 if (enabled)
                 {
                     reconfigure |= !freezeXYZ.Checked || !freezeYawPitch.Checked;
@@ -397,7 +397,7 @@ namespace Crash.Helper.Controls
                 }
             }
             if (!freezeXYZ.Checked) followPlayer.Checked = false;
-            if (!freezeXYZ.Checked || !freezeYawPitch.Checked || !followPlayer.Checked) orbitPlayer.Checked = false;
+            if (!freezeXYZ.Checked || !freezeYawPitch.Checked || !followPlayer.Checked) orbitCamera.Checked = false;
             suppressChanges = false;
             if (reconfigure) Configure(); else UpdateState();
             return handled;
@@ -439,7 +439,7 @@ namespace Crash.Helper.Controls
             if (!available || closing || freezeXYZ.Checked || freezeYawPitch.Checked) return;
             int version = ++generation; changing = true; refreshTimer.Stop();
             suppressChanges = true;
-            freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitPlayer.Checked = false;
+            freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitCamera.Checked = false;
             suppressChanges = false;
             Array.Clear(buttonHeld, 0, buttonHeld.Length); heldDirections = new int[5]; heldOrbitDirections = new int[3];
             UpdateState();
@@ -478,7 +478,7 @@ namespace Crash.Helper.Controls
             heldOrbitDirections = new int[3];
             speedBoost = false;
             suppressChanges = true;
-            freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitPlayer.Checked = false;
+            freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitCamera.Checked = false;
             suppressChanges = false;
             Configure(); InputStateChanged?.Invoke();
         }
@@ -488,7 +488,7 @@ namespace Crash.Helper.Controls
             if (loading == value || closing) return;
             loading = value;
             suppressChanges = true;
-            if (value) freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitPlayer.Checked = false;
+            if (value) freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitCamera.Checked = false;
             suppressChanges = false;
             Configure(); InputStateChanged?.Invoke();
         }
@@ -501,7 +501,7 @@ namespace Crash.Helper.Controls
             {
                 heldDirections = new int[5]; heldOrbitDirections = new int[3]; Array.Clear(buttonHeld, 0, buttonHeld.Length);
                 suppressChanges = true;
-                freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitPlayer.Checked = false;
+                freezeXYZ.Checked = freezeYawPitch.Checked = followPlayer.Checked = orbitCamera.Checked = false;
                 suppressChanges = false;
             }
             Configure(); InputStateChanged?.Invoke();
@@ -536,7 +536,7 @@ namespace Crash.Helper.Controls
             var directions = new int[5];
             if (!updateSuspended && available && ready && !changing && !closing && !loading && !playerDead && GroupEnabled)
                 for (int i = 0; i < directions.Length; i++)
-                    if (i < 3 ? freezeXYZ.Checked && !orbitPlayer.Checked : freezeYawPitch.Checked)
+                    if (i < 3 ? freezeXYZ.Checked && !orbitCamera.Checked : freezeYawPitch.Checked)
                         directions[i] = Math.Sign((inputEnabled ? heldDirections[i] : 0) + (buttonHeld[i, 1] ? 1 : 0) - (buttonHeld[i, 0] ? 1 : 0));
             bool legacyUnits = ReferenceEquals(profile, CameraMemoryProfile.Xbox);
             service.SetFollow(FollowActive ? PlayerPosition : null, legacyUnits ? 1f / 0.0254f : 1f,

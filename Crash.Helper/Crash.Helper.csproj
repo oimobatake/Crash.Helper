@@ -198,6 +198,7 @@
     <Compile Include="Memory\Position\PositionWriteFilter.cs" />
     <Compile Include="Memory\Position\PositionService.cs" />
     <Compile Include="Memory\LoadingMemory.cs" />
+    <Compile Include="Memory\LevelRestart.cs" />
     <Compile Include="Memory\Fade\FadePatch.cs" />
     <Compile Include="Memory\Fade\FadeMemory.cs" />
     <Compile Include="Memory\Fade\FadeService.cs" />

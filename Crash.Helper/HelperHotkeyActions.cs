@@ -8,20 +8,28 @@ namespace Crash.Helper
     {
         public static IReadOnlyList<Hotkey> Create(CrashMemory memory, DataControl data, LevelSelectorControl levels, PositionControl position, CameraControl camera, OthersControl others)
         {
-            var hotkeys = new List<Hotkey>
+            var hotkeys = new List<Hotkey>();
+            void AddGroup(string group, params Hotkey[] actions)
             {
+                foreach (var action in actions) action.Group = group;
+                hotkeys.AddRange(actions);
+            }
+
+            AddGroup("Data",
                 new Hotkey("Set lives to 0", KeyModifiers.None, 0, () => data.SetLives(0)),
                 new Hotkey("Set lives to 99", KeyModifiers.None, 0, () => data.SetLives(99)),
                 new Hotkey("Mask +1", KeyModifiers.None, 0, () => data.ChangeMasks(1)),
                 new Hotkey("Mask -1", KeyModifiers.None, 0, () => data.ChangeMasks(-1)),
                 new Hotkey("Freeze lives", KeyModifiers.None, 0, data.ToggleFreezeLives),
-                new Hotkey("Freeze masks", KeyModifiers.None, 0, data.ToggleFreezeMasks),
-                new Hotkey("Freeze current level", KeyModifiers.None, 0, data.ToggleCurrentLevel),
-                new Hotkey("Secret level", KeyModifiers.None, 0, data.ToggleSecretLevel),
-                new Hotkey("Level Lock / Stop Lock", KeyModifiers.None, 0, levels.ToggleLock),
-                new Hotkey("Previous level", KeyModifiers.None, 0, () => levels.MoveSelection(-1)),
-                new Hotkey("Next level", KeyModifiers.None, 0, () => levels.MoveSelection(1)),
+                new Hotkey("Freeze masks", KeyModifiers.None, 0, data.ToggleFreezeMasks));
+            AddGroup("Level",
+                new Hotkey("Level Restart", KeyModifiers.None, 0, levels.RestartSelectedLevel),
                 new Hotkey("Launch Game", KeyModifiers.None, 0, levels.LaunchSelectedLevel),
+                new Hotkey("Level Lock", KeyModifiers.None, 0, data.ToggleLevelLock),
+                new Hotkey("Secret level", KeyModifiers.None, 0, data.ToggleSecretLevel),
+                new Hotkey("Previous level", KeyModifiers.None, 0, () => levels.MoveSelection(-1)),
+                new Hotkey("Next level", KeyModifiers.None, 0, () => levels.MoveSelection(1)));
+            AddGroup("Position",
                 new Hotkey("Freeze X", KeyModifiers.None, 0, () => position.ToggleFreeze(0)),
                 new Hotkey("Freeze Y", KeyModifiers.None, 0, () => position.ToggleFreeze(1)),
                 new Hotkey("Freeze Z", KeyModifiers.None, 0, () => position.ToggleFreeze(2)),
@@ -34,7 +42,8 @@ namespace Crash.Helper
                 new Hotkey("Position XYZ Speed x2", KeyModifiers.None, 0, () => { }) { RepeatWhileHeld = true, PositionSpeedBoost = true },
                 new Hotkey("Position Save", KeyModifiers.None, 0, position.SavePosition),
                 new Hotkey("Position TP", KeyModifiers.None, 0, position.Teleport) { RepeatWhileHeld = true, RepeatIntervalMilliseconds = 16 },
-                new Hotkey("Toggle position input", KeyModifiers.None, 0, position.ToggleMovement),
+                new Hotkey("Toggle position input", KeyModifiers.None, 0, position.ToggleMovement));
+            AddGroup("Camera",
                 new Hotkey("Control XYZ", KeyModifiers.None, 0, () => camera.ToggleFreeze(false)),
                 new Hotkey("Control YawPitch", KeyModifiers.None, 0, () => camera.ToggleFreeze(true)),
                 CameraMovement("Forward", 1, 1),
@@ -51,19 +60,17 @@ namespace Crash.Helper
                 new Hotkey("Camera Save", KeyModifiers.None, 0, camera.SaveCamera),
                 new Hotkey("Camera TP", KeyModifiers.None, 0, camera.Teleport) { RepeatWhileHeld = true, RepeatIntervalMilliseconds = 16 },
                 new Hotkey("Follow Player", KeyModifiers.None, 0, camera.ToggleFollow),
-                new Hotkey("Orbit Player", KeyModifiers.None, 0, camera.ToggleOrbit),
+                new Hotkey("Orbit Camera", KeyModifiers.None, 0, camera.ToggleOrbit),
                 OrbitMovement(camera, "Orbit Horizontal -", 0, -1),
                 OrbitMovement(camera, "Orbit Horizontal +", 0, 1),
                 OrbitMovement(camera, "Orbit Vertical -", 1, -1),
                 OrbitMovement(camera, "Orbit Vertical +", 1, 1),
                 OrbitMovement(camera, "Zoom In", 2, -1),
                 OrbitMovement(camera, "Zoom Out", 2, 1),
-                new Hotkey("Toggle camera input", KeyModifiers.None, 0, camera.ToggleMovement)
-            };
-            for (int i = 0; i < hotkeys.Count; i++)
-                hotkeys[i].Group = i < 6 ? "Data" : i < 12 ? "Level" : i < 25 ? "Position" : "Camera";
-            hotkeys.Add(new Hotkey("Disable fade write", KeyModifiers.None, 0, others.ToggleFade) { Group = "Others" });
-            hotkeys.Add(new Hotkey("Instant respawn", KeyModifiers.None, 0, others.ToggleInstantRespawn) { Group = "Others" });
+                new Hotkey("Toggle camera input", KeyModifiers.None, 0, camera.ToggleMovement));
+            AddGroup("Others",
+                new Hotkey("Disable fade write", KeyModifiers.None, 0, others.ToggleFade),
+                new Hotkey("Instant respawn", KeyModifiers.None, 0, others.ToggleInstantRespawn));
             return hotkeys;
         }
 

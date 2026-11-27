@@ -56,7 +56,7 @@ namespace Crash.Helper.Input
                 case "Control XYZ":
                 case "Control YawPitch":
                 case "Follow Player":
-                case "Orbit Player":
+                case "Orbit Camera":
                 case "Position Save":
                 case "Position TP":
                 case "Camera Save":
@@ -85,7 +85,9 @@ namespace Crash.Helper.Input
             // Preserve assignments when an action is renamed; obsolete actions are removed below.
             string[,] renamed = {
                 { "Freeze XYZ", "Control XYZ" }, { "Freeze YawPitch", "Control YawPitch" },
-                { "Camera Follow player", "Follow Player" }, { "Camera Orbit player", "Orbit Player" },
+                { "Level Lock / Stop Lock", "Level Lock" },
+                { "Camera Follow player", "Follow Player" }, { "Orbit Player", "Orbit Camera" },
+                { "Camera Orbit player", "Orbit Camera" },
                 { "Camera Orbit H -5", "Orbit Horizontal -" }, { "Camera Orbit H +5", "Orbit Horizontal +" },
                 { "Camera Orbit V -5", "Orbit Vertical -" }, { "Camera Orbit V +5", "Orbit Vertical +" }
             };

@@ -14,6 +14,7 @@ namespace Crash.Helper
         private readonly CrashMemory memory;
         private readonly DataControl dataControl;
         private readonly LevelSelectorControl levelSelector;
+        private readonly LevelRestart levelRestart;
         private readonly PositionControl positionControl;
         private readonly CheckableGroupBox positionBox;
         private readonly OthersControl othersControl;
@@ -50,15 +51,20 @@ namespace Crash.Helper
             this.memory = memory ?? throw new ArgumentNullException(nameof(memory));
             dataControl = new DataControl(memory);
             dataControl.ApplyInitialMaskOption(settings.LegacyMaskOption);
-            levelSelector = new LevelSelectorControl(dataControl) { IsGameRunning = () => memory.IsProcessRunning };
+            levelRestart = new LevelRestart(memory);
+            levelSelector = new LevelSelectorControl(dataControl)
+            {
+                IsGameRunning = () => memory.IsProcessRunning,
+                CanRestart = CanRestartLevel
+            };
             launchAvailabilityTimer.Tick += (s, e) => { if (!UpdateSuspended) { RefreshGameSession(); levelSelector.RefreshLaunchAvailability(); } };
             launchAvailabilityTimer.Start();
             Disposed += (s, e) => launchAvailabilityTimer.Dispose();
             levelSelector.SelectLevel(settings.StartupLevel);
-            levelSelector.SelectCurrentLevelOnFreeze = settings.SelectCurrentLevelOnFreeze;
             levelSelector.SetLevelImageVisible(settings.LevelImageEnabled);
             launcher = new SteamGameLauncher(settings);
             levelSelector.LaunchRequested += LaunchGame;
+            levelSelector.RestartRequested += RestartLevel;
             positionControl = new PositionControl(memory) { Enabled = false };
             cameraControl = new CameraControl { IsLoading = () => memory.IsLoading, PlayerPosition = positionControl.ReadPlayerPosition };
             positionControl.ResetCameraAfterTeleport = cameraControl.ResetForPositionTeleportAsync;
@@ -83,7 +89,6 @@ namespace Crash.Helper
             {
                 using (var window = new SettingsForm(settings, hotkeyManager, memory, () => dataControl.Enabled, processControl.HelperEnabled)) window.ShowDialog(this);
                 levelSelector.SetLevelImageVisible(settings.LevelImageEnabled);
-                levelSelector.SelectCurrentLevelOnFreeze = settings.SelectCurrentLevelOnFreeze;
                 try { await dataControl.SetLegacyMaskOptionAsync(settings.LegacyMaskOption); }
                 catch (Exception ex) { HelperLog.Error("Switch mask mode", ex); MessageBox.Show(this, "Could not switch mask mode: " + ex.Message, "Settings", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                 hotkeyManager.SetEditing(false);
@@ -205,6 +210,7 @@ namespace Crash.Helper
         private void RefreshGameSession()
         {
             if (memory.ProcessHooked) { gameSessionSeen = true; return; }
+            levelRestart.Refresh();
             dataControl.RefreshGameSession();
             if (!gameSessionSeen) return;
             gameSessionSeen = false;
@@ -219,6 +225,11 @@ namespace Crash.Helper
             RefreshGameSession();
             bool canConfigure = !levelLockCleanupPending && !levelLockCleanupComplete;
             ready = canConfigure && helperEnabled && ready && memory.IsSupportedVersion;
+            if (!ready && canConfigure)
+            {
+                try { levelRestart.Stop(); }
+                catch (Exception ex) { HelperLog.Error("Stop level restart", ex); }
+            }
             dataControl.Enabled = ready;
             bool advancedReady = ready && settings.AdvancedControlsEnabled;
             if (advancedReady) { RefreshLoading(); loadingTimer.Start(); }
@@ -236,7 +247,7 @@ namespace Crash.Helper
             RefreshAdvancedGroups();
             othersControl.SetAvailability(advancedReady ? memory.LoadMap.Process : null, advancedReady ? memory.Profile : null);
             if (!helperEnabled) othersControl.ResetInstantRespawn();
-            levelSelector.ApplyAvailability(canConfigure, ready);
+            levelSelector.ApplyAvailability(canConfigure);
             dataControl.SetSecretLaunchAvailability(canConfigure && helperEnabled && !memory.ProcessHooked);
             settingsButton.Enabled = canConfigure;
             advancedButton.Enabled = canConfigure;
@@ -253,9 +264,29 @@ namespace Crash.Helper
             try { launcher.Launch(map); }
             catch (Exception ex)
             {
-                dataControl.CancelLaunchSecret();
+                dataControl.CancelPendingSecret();
                 MessageBox.Show(this, $"Failed to launch Steam. Tried: {settings.SteamPath}\nError: {ex.Message}", "Launch failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private bool CanRestartLevel(string map) => levelRestart.CanRestart &&
+            !string.Equals(map, DataControl.GetMapCommand(memory.CurrentLevel.Read()), StringComparison.OrdinalIgnoreCase);
+
+        private void RestartLevel(string map)
+        {
+            if (UpdateSuspended || !dataControl.Enabled || !CanRestartLevel(map)) return;
+            try
+            {
+                int? secret = dataControl.GetRestartSecretValue(map);
+                if (levelRestart.FullRestart(map, secret) && secret.HasValue)
+                    dataControl.BeginRestartSecret(map, secret.Value, () => levelRestart.IsLoading);
+            }
+            catch (Exception ex)
+            {
+                HelperLog.Error("Restart level", ex);
+                MessageBox.Show(this, "Could not restart the level.\n" + ex.Message, "Level Restart", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            levelSelector.RefreshRestartAvailability();
         }
 
         private void RefreshHelper()
@@ -263,6 +294,9 @@ namespace Crash.Helper
             if (UpdateSuspended) return;
             if (!memory.HookProcess()) { processControl.OnUnhook(); return; }
             memory.Refresh();
+            try { levelRestart.Refresh(); }
+            catch (Exception ex) { HelperLog.Error("Refresh level restart", ex); }
+            levelSelector.RefreshRestartAvailability();
             positionControl.RefreshValues();
         }
 
@@ -273,10 +307,11 @@ namespace Crash.Helper
                 e.Cancel = true;
                 if (levelLockCleanupPending) return;
                 levelLockCleanupPending = true;
-                dataControl.CancelLaunchSecret();
+                dataControl.CancelPendingSecret();
                 ApplyAvailability(false, false);
                 try
                 {
+                    levelRestart.Dispose();
                     await System.Threading.Tasks.Task.WhenAll(othersControl.ShutdownAsync(), cameraControl.ShutdownAsync(), positionControl.ShutdownAsync(), dataControl.ShutdownLevelLockAsync(), dataControl.ShutdownMasksAsync());
                     levelLockCleanupComplete = true;
                 }

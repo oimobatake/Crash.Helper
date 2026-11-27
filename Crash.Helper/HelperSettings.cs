@@ -43,7 +43,6 @@ namespace Crash.Helper
         [DataMember] public bool HotkeysEnabled { get; set; } = true;
         [DataMember] public bool AutoUpdate { get; set; } = true;
         [DataMember] public bool LevelImageEnabled { get; set; } = true;
-        [DataMember] public bool SelectCurrentLevelOnFreeze { get; set; }
         [DataMember] public bool LegacyMaskOption { get; set; }
         [DataMember] public string StartupLevel { get; set; } = DefaultStartupLevel;
         [DataMember] public bool AdvancedControlsEnabled { get; set; }
@@ -79,7 +78,6 @@ namespace Crash.Helper
             AdvancedControlsEnabled = source.AdvancedControlsEnabled;
             AutoUpdate = source.AutoUpdate;
             LevelImageEnabled = source.LevelImageEnabled;
-            SelectCurrentLevelOnFreeze = source.SelectCurrentLevelOnFreeze;
             LegacyMaskOption = source.LegacyMaskOption;
             StartupLevel = source.StartupLevel;
             CameraMoveWithPitch = source.CameraMoveWithPitch;

@@ -2,6 +2,8 @@ using System;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Forms;
+using Crash.Helper.Memory;
 using Crash.Helper.Memory.LevelLock;
 
 namespace Crash.Helper.Controls
@@ -13,11 +15,13 @@ namespace Crash.Helper.Controls
         private Task levelLockShutdown;
         private bool showCurrentLevel;
         private bool mapLockActive;
-        public event EventHandler<string> CurrentLevelFrozen;
+        private ComboBox levelList;
+        private string observedLevel;
+        internal event EventHandler<string> CurrentLevelChanged;
 
         private async void ClearLevelLockForExitedGame()
         {
-            if (memory == null || memory.ProcessHooked || (!freezeMapEnabled && !mapLockActive && !freezeLevelCheckbox.Checked)) return;
+            if (memory == null || memory.ProcessHooked || (!freezeMapEnabled && !mapLockActive && !levelLockCheckbox.Checked)) return;
             ++levelLockRevision;
             freezeMapEnabled = false;
             mapLockActive = false;
@@ -31,23 +35,22 @@ namespace Crash.Helper.Controls
             catch (Exception ex) { HelperLog.Error("Release exited game's level lock", ex); }
         }
 
-        internal void AttachLevelControls(System.Windows.Forms.GroupBox levelBox, System.Windows.Forms.Control levelList)
+        internal void AttachLevelControls(GroupBox levelBox, ComboBox levelList)
         {
+            this.levelList = levelList;
             levelLabel.Text = "Level:";
             nowMapLabels.Text = "-";
             levelLabel.Location = new Point(7, 22);
             nowMapLabels.Location = new Point(46, 22);
-            freezeLevelCheckbox.Location = new Point(7, 107);
-            secretLevelCheckbox.Location = new Point(155, 107);
-            var controls = new System.Windows.Forms.Control[] { levelLabel, nowMapLabels, freezeLevelCheckbox, secretLevelCheckbox };
+            levelLockCheckbox.Top = secretLevelCheckbox.Top = 107;
+            var controls = new Control[] { levelLabel, nowMapLabels, levelLockCheckbox, secretLevelCheckbox };
             foreach (var control in controls)
             {
                 control.Enabled = control != secretLevelCheckbox && Enabled;
                 levelBox.Controls.Add(control);
             }
-            // Keep the checkbox aligned after inherited font/DPI scaling and reparenting.
-            levelBox.Layout += (s, e) => freezeLevelCheckbox.Left = levelList.Left;
-            freezeLevelCheckbox.Left = levelList.Left;
+            levelBox.Layout += (s, e) => LevelSelectorControl.CenterPair(levelBox, levelLockCheckbox, secretLevelCheckbox, levelList.Left);
+            LevelSelectorControl.CenterPair(levelBox, levelLockCheckbox, secretLevelCheckbox, levelList.Left);
             // These controls now live outside Data, but still follow the helper/game availability.
             EnabledChanged += (s, e) =>
             {
@@ -57,18 +60,49 @@ namespace Crash.Helper.Controls
             Height = 100;
         }
 
-        private static string GetMapCommand(string level)
+        internal static string GetMapCommand(string level)
         {
             if (string.IsNullOrWhiteSpace(level)) return string.Empty;
             level = level.Trim();
-            return level.StartsWith("loadmap ", StringComparison.Ordinal) ? level : "loadmap " + level;
+            const string prefix = "loadmap ";
+            if (level.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) level = level.Substring(prefix.Length).Trim();
+            return prefix + level;
         }
 
         private static string GetLevelDisplayName(string level)
         {
             string command = GetMapCommand(level);
-            return LevelSelectorControl.Levels.FirstOrDefault(pair => pair.Value == command).Key ?? string.Empty;
+            return LevelSelectorControl.Levels.FirstOrDefault(pair => string.Equals(pair.Value, command, StringComparison.OrdinalIgnoreCase)).Key ?? string.Empty;
         }
+
+        private void OnCurrentLevelChanged(string oldValue, string newValue)
+        {
+            SafeAction(() =>
+            {
+                RefreshLevelDisplay();
+                if (!Enabled || !memory.ProcessHooked || memory.Profile != GameMemoryProfile.Steam) return;
+                string command = GetMapCommand(newValue);
+                if (command.Length == 0 || string.Equals(observedLevel, command, StringComparison.OrdinalIgnoreCase)) return;
+                observedLevel = command;
+                CurrentLevelChanged?.Invoke(this, GetLevelDisplayName(command));
+            });
+        }
+
+        private void OnLevelLockCheckedChanged(object sender, EventArgs e)
+        {
+            if (suppressLevelLockCheckboxEvent || !Enabled || memory == null || !memory.ProcessHooked) return;
+            if (levelLockCheckbox.Checked) LockSelectedLevel();
+            else StopMapLock();
+        }
+
+        internal void LockSelectedLevel()
+        {
+            var level = levelList?.SelectedItem as string ?? string.Empty;
+            if (LevelSelectorControl.Levels.TryGetValue(level, out var map)) SetMapLock(map, level);
+            else if (!freezeMapEnabled) ShowMapLock(nowMapLabels.Text, false, Color.Black);
+        }
+
+        internal void ToggleLevelLock() { if (levelLockCheckbox.Enabled) levelLockCheckbox.Checked = !levelLockCheckbox.Checked; }
 
         private void OnLoadMapChanged(string oldValue, string newValue)
         {
@@ -94,10 +128,7 @@ namespace Crash.Helper.Controls
             nowMapLabels.Text = GetLevelDisplayName(map);
         }
 
-        public void SetMapLock(string mapValue, string mapKey, bool startFreeze = true)
-            => SetMapLockAsync(mapValue, mapKey, startFreeze, false);
-
-        private async void SetMapLockAsync(string mapValue, string mapKey, bool startFreeze, bool currentLevel)
+        public async void SetMapLock(string mapValue, string mapKey, bool startFreeze = true)
         {
             if (levelLockShutdown != null || !Enabled || memory == null || !memory.ProcessHooked || !memory.IsSupportedVersion || string.IsNullOrEmpty(mapValue)) return;
             mapValue = GetMapCommand(mapValue);
@@ -119,7 +150,6 @@ namespace Crash.Helper.Controls
                 // Apply the selected map once; subsequent writes are intercepted inside the game.
                 memory.LoadMap.Write(mapValue);
                 ShowMapLock(mapKey, startFreeze, startFreeze ? Color.DodgerBlue : Color.Black);
-                if (startFreeze && currentLevel && !string.IsNullOrEmpty(mapKey)) CurrentLevelFrozen?.Invoke(this, mapKey);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -159,9 +189,9 @@ namespace Crash.Helper.Controls
         {
             nowMapLabels.Text = label;
             nowMapLabels.ForeColor = color;
-            suppressFreezeCheckboxEvent = true;
-            try { freezeLevelCheckbox.Checked = enabled; }
-            finally { suppressFreezeCheckboxEvent = false; }
+            suppressLevelLockCheckboxEvent = true;
+            try { levelLockCheckbox.Checked = enabled; }
+            finally { suppressLevelLockCheckboxEvent = false; }
             UpdateSecretLevel();
         }
 

@@ -11,12 +11,9 @@ namespace Crash.Helper.Controls
     public partial class LevelSelectorControl : UserControl
     {
         private ComboBox combo;
-        private Button lockButton;
-        private Button stopButton;
+        private Button restartButton;
         private Button launchButton;
         private DataControl dataControl;
-        private bool updatingSelection;
-        internal bool SelectCurrentLevelOnFreeze { get; set; }
         internal static string[] GetOrderedLevels() => LevelOrder.ToArray();
 
         private static readonly List<string> LevelOrder = new List<string>
@@ -255,66 +252,53 @@ namespace Crash.Helper.Controls
             combo = new ComboBox { Left = 7, Top = 43, Width = 270, DropDownStyle = ComboBoxStyle.DropDownList };
             foreach (var name in LevelOrder) combo.Items.Add(name);
             if (combo.Items.Count > 0) combo.SelectedIndex = 0;
-            combo.SelectedIndexChanged += (s, e) => {
-                try
-                {
-                    if (!updatingSelection && dataControl != null && dataControl.Enabled && dataControl.IsMapFrozen)
-                    {
-                        // if map freeze is active, selecting a new level should apply and re-freeze it
-                        SetSelectedLevel(true);
-                    }
-                }
-                catch { }
+            combo.SelectedIndexChanged += (s, e) =>
+            {
+                if (dataControl.IsMapFrozen) dataControl.LockSelectedLevel();
+                dataControl.SetSecretLevelSelection(combo.SelectedItem as string);
+                RefreshRestartAvailability();
             };
 
-            lockButton = new Button { Left = 7, Top = 73, Width = 80, Text = "Level Lock", UseVisualStyleBackColor = true };
-            lockButton.Click += (s, e) => { SetSelectedLevel(true); };
+            restartButton = new Button { Top = 73, Width = 90, Text = "Level Restart", UseVisualStyleBackColor = true };
+            restartButton.Click += (s, e) => RestartSelectedLevel();
 
-            stopButton = new Button { Left = 92, Top = 73, Width = 80, Text = "Stop Lock", UseVisualStyleBackColor = true };
-            stopButton.Click += (s, e) => { StopLock(); };
-
-            launchButton = new Button { Left = 177, Top = 73, Width = 100, Text = "Launch Game", UseVisualStyleBackColor = true };
+            launchButton = new Button { Top = 73, Width = 100, Text = "Launch Game", UseVisualStyleBackColor = true };
             launchButton.Click += (s, e) => { LaunchSelectedLevel(); };
 
             levelBox.Controls.Add(combo);
-            levelBox.Controls.Add(lockButton);
-            levelBox.Controls.Add(stopButton);
+            levelBox.Controls.Add(restartButton);
             levelBox.Controls.Add(launchButton);
             dataControl.AttachLevelControls(levelBox, combo);
-            combo.SelectedIndexChanged += (s, e) => dataControl.SetLaunchSecretLevel(combo.SelectedItem as string);
-            dataControl.SetLaunchSecretLevel(combo.SelectedItem as string);
+            levelBox.Layout += (s, e) => CenterPair(levelBox, restartButton, launchButton, combo.Left);
+            CenterPair(levelBox, restartButton, launchButton, combo.Left);
+            dataControl.SetSecretLevelSelection(combo.SelectedItem as string);
             this.Controls.Add(levelBox);
             InitializeLevelImage(levelBox);
 
-            ApplyAvailability(true, false);
-            dataControl.CurrentLevelFrozen += OnCurrentLevelFrozen;
+            ApplyAvailability(true);
+            dataControl.CurrentLevelChanged += OnCurrentLevelChanged;
         }
 
-        private void OnCurrentLevelFrozen(object sender, string level)
-        {
-            if (SelectCurrentLevelOnFreeze) SelectLevel(level);
-        }
+        private void OnCurrentLevelChanged(object sender, string level) => SelectLevel(level);
 
         internal void SelectLevel(string level)
         {
             int index = combo.Items.IndexOf(level ?? string.Empty);
-            if (index < 0) return;
-            // Programmatic selection must not start a second lock or write a loadmap command.
-            updatingSelection = true;
-            try { combo.SelectedIndex = index; }
-            finally { updatingSelection = false; }
+            if (index >= 0) combo.SelectedIndex = index;
         }
 
         public event Action<string> LaunchRequested;
+        internal event Action<string> RestartRequested;
         public int LaunchButtonRight => launchButton.Right;
         internal Func<bool> IsGameRunning { get; set; } = () => false;
+        internal Func<string, bool> CanRestart { get; set; } = map => false;
         internal void RefreshLaunchAvailability() => launchButton.Enabled = !IsGameRunning();
+        internal void RefreshRestartAvailability() => restartButton.Enabled = dataControl.Enabled && TryGetSelectedMap(out var map) && CanRestart(map);
 
-        public void ApplyAvailability(bool canConfigure, bool ready)
+        public void ApplyAvailability(bool canConfigure)
         {
             combo.Enabled = canConfigure;
-            lockButton.Enabled = ready;
-            stopButton.Enabled = ready;
+            RefreshRestartAvailability();
             RefreshLaunchAvailability();
         }
 
@@ -324,47 +308,24 @@ namespace Crash.Helper.Controls
             combo.SelectedIndex = Math.Max(0, Math.Min(combo.Items.Count - 1, combo.SelectedIndex + direction));
         }
 
-        public void ToggleLock()
+        private bool TryGetSelectedMap(out string map) => Levels.TryGetValue(combo.SelectedItem as string ?? string.Empty, out map);
+
+        internal static void CenterPair(Control container, Control left, Control right, int gap)
         {
-            if (!dataControl.Enabled) return;
-            if (dataControl.IsMapFrozen) StopLock();
-            else SetSelectedLevel(true);
+            left.Left = (container.ClientSize.Width - left.Width - gap - right.Width) / 2;
+            right.Left = left.Right + gap;
         }
 
-        private void SetSelectedLevel(bool lockIt)
+        internal void RestartSelectedLevel()
         {
-            if (combo.SelectedItem == null) return;
-            var display = combo.SelectedItem.ToString();
-            if (!Levels.ContainsKey(display)) return;
-            var map = Levels[display];
-            var mapKey = Levels.Keys.FirstOrDefault(k => Levels[k] == map);
-            try
-            {
-                dataControl.SetMapLock(map, mapKey, lockIt);
-                // log action
-                System.Diagnostics.Trace.WriteLine($"[LevelSelector] Set level '{display}' -> '{map}' (lock={lockIt})");
-            }
-            catch { }
-        }
-
-        private void StopLock()
-        {
-            try {
-                dataControl.StopMapLock();
-                System.Diagnostics.Trace.WriteLine("[LevelSelector] StopLock called");
-            } catch { }
+            RefreshRestartAvailability();
+            if (restartButton.Enabled && TryGetSelectedMap(out var map)) RestartRequested?.Invoke(map);
         }
 
         public void LaunchSelectedLevel()
         {
             RefreshLaunchAvailability();
-            if (!launchButton.Enabled) return;
-            if (combo.SelectedItem == null) return;
-            var display = combo.SelectedItem.ToString();
-            if (!Levels.ContainsKey(display)) return;
-            var map = Levels[display];
-
-            LaunchRequested?.Invoke(map);
+            if (launchButton.Enabled && TryGetSelectedMap(out var map)) LaunchRequested?.Invoke(map);
         }
     }
 }

@@ -64,9 +64,6 @@ namespace Crash.Helper
             var levelImage = new CheckBox { Text = "Level Image", AutoSize = true, Checked = draft.LevelImageEnabled };
             levelImage.CheckedChanged += (s, e) => draft.LevelImageEnabled = levelImage.Checked;
             layout.Controls.Add(levelImage);
-            var selectCurrentLevel = new CheckBox { Text = "Select current level when freezing", AutoSize = true, Checked = draft.SelectCurrentLevelOnFreeze };
-            selectCurrentLevel.CheckedChanged += (s, e) => draft.SelectCurrentLevelOnFreeze = selectCurrentLevel.Checked;
-            layout.Controls.Add(selectCurrentLevel);
             var legacyMasks = new CheckBox { Text = "Legacy Mask Option", AutoSize = true, Checked = draft.LegacyMaskOption };
             legacyMasks.CheckedChanged += (s, e) => draft.LegacyMaskOption = legacyMasks.Checked;
             layout.Controls.Add(legacyMasks);

@@ -39,23 +39,21 @@ Keyboard actions can also set lives directly to 0 or 99.
 
 ### Select and repeat levels
 
-The level list covers all three games. Optional preview images help you identify the selected level.
+The level list covers all three games. Optional preview images help you identify the selected level. On Steam, the list selects the game's current level when it changes to a listed level.
 
 | Control | What it does |
 | --- | --- |
-| Level Lock | keeps the selected level as the destination for subsequent level loads. |
-| Freeze current level | locks the level you are currently playing. |
-| Stop Lock | releases the lock so the game can choose its normal destination again. |
+| Level Restart | immediately loads a different selected level on Steam. It is disabled during loading. |
+| Level Lock | keeps the selected level as the destination for subsequent loads. Uncheck it to release the lock. |
 | Launch Game | starts the Steam game with the selected level as its starting map. |
-| Secret level | Can only be used when the level is locked in one of Air Crash, Snow Go, Road to Ruin, Hang'em High, or Future Frenzy, allowing you to start from the secret entrance. Before the game is running, it can also be set for the level selected for `Launch Game`, so the game starts from the secret entrance. While it cannot be changed, the checkbox shows the game's current secret-entrance state. |
+| Secret level | Chooses the secret entrance for Air Crash, Snow Go, Road to Ruin, Hang'em High, or Future Frenzy. With `Level Lock` off, the choice applies when you use `Level Restart` on Steam or `Launch Game` before starting the game. With `Level Lock` on, it applies to every load of the locked level. |
 
-Level Lock changes the load destination; it does not instantly teleport you into another level. Trigger a level load in the game to use the locked destination. The lock and `Freeze current level` checkbox are cleared when the game exits.
+While `Level Lock` is checked, changing the selection updates the locked destination. The check clears when the game exits.
 
 Open [Settings] -> [CrashHelper] to change how level selection behaves:
 
 - `Startup level` chooses which level is selected when CrashHelper starts.
 - `Level Image` shows or hides the preview image of the selected level.
-- `Select current level when freezing` also selects the current level in the level list when you turn on `Freeze current level`.
 
 ### Save and change the player's position
 
@@ -76,7 +74,7 @@ The Camera panel lets you arrange a view independently of the game's normal came
 - `Control XYZ` gives you control over the camera's position.
 - `Control YawPitch` gives you control over its horizontal and vertical viewing angles.
 - `Follow player` keeps the camera at its current offset from the player and turns on `Control XYZ`. Movement shortcuts adjust the offset while following.
-- `Orbit player` circles the camera around the player while always facing them, and turns on `Follow player`, `Control XYZ`, and `Control YawPitch`. Edit `Orbit H` (horizontal angle), `Orbit V` (vertical angle), and `Zoom` (distance from the player) and press Enter, or use the orbit and zoom shortcuts. The vertical angle stops just short of straight up or down.
+- `Orbit Camera` circles the camera around the player while always facing them, and turns on `Follow player`, `Control XYZ`, and `Control YawPitch`. Edit `Orbit H` (horizontal angle), `Orbit V` (vertical angle), and `Zoom` (distance from the player) and press Enter, or use the orbit and zoom shortcuts. The vertical angle stops just short of straight up or down.
 - Edit values and press Enter, or use assigned movement and rotation shortcuts.
 - Enable `Mouse control` in Settings to look around with the mouse. Separate X/Y sensitivity and inverted X/Y options are available. Pitch stops just short of straight up or down so the view never flips.
 - Choose whether camera movement follows its pitch, and adjust movement and rotation speeds.
@@ -110,6 +108,6 @@ Each shortcut field holds one key combination or one controller combination; ent
 
 To bind a controller, click a binding box and press a button or hold a combination, then release. Xbox (XInput), DualShock 4 and DualSense controllers are supported, including triggers (`LT/L2`, `RT/R2`) and stick directions (`LeftStickUp` and so on), which count as pressed past about 60% tilt. The game also receives controller presses, so combinations such as `Back+DPadUp` avoid unwanted in-game actions.
 
-Shortcuts require the helper to be enabled and connected to a recognized game build. They work while the game or helper is active and pause while you edit input fields. Mouse camera control requires the game to be active. While `Orbit player` is on, the mouse wheel zooms in and out.
+Shortcuts require the helper to be enabled and connected to a recognized game build. They work while the game or helper is active and pause while you edit input fields. Mouse camera control requires the game to be active. While `Orbit Camera` is on, the mouse wheel zooms in and out.
 
 Preferences and shortcut bindings are stored in `CrashHelper_Settings.json` beside the executable. This file stores helper settings, not a game save or a saved position/camera snapshot.

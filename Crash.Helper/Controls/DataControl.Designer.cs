@@ -37,7 +37,7 @@
             this.livesLabel = new System.Windows.Forms.Label();
             this.masksLabel = new System.Windows.Forms.Label();
             this.dataBox = new System.Windows.Forms.GroupBox();
-            this.freezeLevelCheckbox = new System.Windows.Forms.CheckBox();
+            this.levelLockCheckbox = new System.Windows.Forms.CheckBox();
             this.levelLabel = new System.Windows.Forms.Label();
             this.nowMapLabels = new System.Windows.Forms.Label();
             this.freezeMasksCheckbox = new System.Windows.Forms.CheckBox();
@@ -120,7 +120,7 @@
             | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.dataBox.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            this.dataBox.Controls.Add(this.freezeLevelCheckbox);
+            this.dataBox.Controls.Add(this.levelLockCheckbox);
             this.dataBox.Controls.Add(this.levelLabel);
             this.dataBox.Controls.Add(this.nowMapLabels);
             this.dataBox.Controls.Add(this.damageMaskformCheckbox);
@@ -142,15 +142,15 @@
             this.dataBox.Text = "Data";
             this.dataBox.EnabledChanged += new System.EventHandler(this.dataBox_EnabledChanged);
             // 
-            // freezeLevelCheckbox
+            // levelLockCheckbox
             // 
-            this.freezeLevelCheckbox.AutoSize = true;
-            this.freezeLevelCheckbox.Location = new System.Drawing.Point(125, 96);
-            this.freezeLevelCheckbox.Name = "freezeLevelCheckbox";
-            this.freezeLevelCheckbox.Size = new System.Drawing.Size(86, 16);
-            this.freezeLevelCheckbox.TabIndex = 23;
-            this.freezeLevelCheckbox.Text = "Freeze current level";
-            this.freezeLevelCheckbox.UseVisualStyleBackColor = true;
+            this.levelLockCheckbox.AutoSize = true;
+            this.levelLockCheckbox.Location = new System.Drawing.Point(125, 96);
+            this.levelLockCheckbox.Name = "levelLockCheckbox";
+            this.levelLockCheckbox.Size = new System.Drawing.Size(86, 16);
+            this.levelLockCheckbox.TabIndex = 23;
+            this.levelLockCheckbox.Text = "Level Lock";
+            this.levelLockCheckbox.UseVisualStyleBackColor = true;
             // 
             // levelLabel
             // 
@@ -220,7 +220,7 @@
         private System.Windows.Forms.GroupBox dataBox;
         private System.Windows.Forms.CheckBox freezeMasksCheckbox;
         private System.Windows.Forms.Label nowMapLabels;
-        private System.Windows.Forms.CheckBox freezeLevelCheckbox;
+        private System.Windows.Forms.CheckBox levelLockCheckbox;
         private System.Windows.Forms.Label levelLabel;
         private System.Windows.Forms.CheckBox damageMaskformCheckbox;
     }

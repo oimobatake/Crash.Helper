@@ -18,7 +18,7 @@ namespace Crash.Helper.Controls
         public event EventHandler<string> MapLockChanged;
 
         // suppress checkbox event when setting Checked programmatically
-        private bool suppressFreezeCheckboxEvent = false;
+        private bool suppressLevelLockCheckboxEvent;
         // suppress restart checkbox programmatic event
         private bool suppressRestartCheckboxEvent = false;
         private System.Threading.Timer restartTimer;
@@ -32,7 +32,6 @@ namespace Crash.Helper.Controls
         private string storedMap = null;
 
         private System.Threading.Timer livesFreezeTimer;
-        // Internal flag for map freeze (UI checkbox is kept hidden)
         private bool freezeMapEnabled = false;
 
         public DataControl(CrashMemory memory)
@@ -42,14 +41,13 @@ namespace Crash.Helper.Controls
             memory.Lives.OnValueChange += OnLivesChange;
             memory.Masks.OnValueChange += OnMasksChange;
             memory.LoadMap.OnValueChange += OnLoadMapChanged;
-            memory.CurrentLevel.OnValueChange += (o, n) => SafeAction(RefreshLevelDisplay);
+            memory.CurrentLevel.OnValueChange += OnCurrentLevelChanged;
             //memory.Restart.OnValueChange += OnRestartChange;
 
             InitializeComponent();
             InitializeMaskOptions(false);
             InitializeSecretLevel();
-            // wire freeze level checkbox handler
-            freezeLevelCheckbox.CheckedChanged += freezeLevelCheckbox_CheckedChanged;
+            levelLockCheckbox.CheckedChanged += OnLevelLockCheckedChanged;
             damageMaskformCheckbox.Enabled = false;
         }
 
@@ -58,26 +56,8 @@ namespace Crash.Helper.Controls
             InitializeComponent();
             InitializeMaskOptions(false);
             InitializeSecretLevel();
-            freezeLevelCheckbox.CheckedChanged += freezeLevelCheckbox_CheckedChanged;
+            levelLockCheckbox.CheckedChanged += OnLevelLockCheckedChanged;
             damageMaskformCheckbox.Enabled = false;
-        }
-
-        private void freezeLevelCheckbox_CheckedChanged(object sender, EventArgs e)
-        {
-            if (suppressFreezeCheckboxEvent) return;
-            if (memory == null || !Enabled || !memory.ProcessHooked) return;
-
-            if (freezeLevelCheckbox.Checked)
-            {
-                // The current level is a path, while the hook expects a loadmap command.
-                var mapVal = GetMapCommand(memory.CurrentLevel.Read());
-                if (!string.IsNullOrEmpty(mapVal)) SetMapLockAsync(mapVal, GetLevelDisplayName(mapVal), true, true);
-                else ShowMapLock(nowMapLabels.Text, false, Color.Black);
-            }
-            else
-            {
-                StopMapLock();
-            }
         }
 
         // Public accessor for whether map freeze is active
@@ -273,6 +253,7 @@ namespace Crash.Helper.Controls
         internal void RefreshGameSession()
         {
             if (memory == null || memory.ProcessHooked) return;
+            observedLevel = null;
             // Only an exited game clears selections; temporarily disabling the helper preserves them.
             freezeLivesCheckbox.Checked = false;
             freezeMasksCheckbox.Checked = false;
@@ -324,19 +305,9 @@ namespace Crash.Helper.Controls
                 {
                     damageMaskformCheckbox.Enabled = false;
                 }
-                if (freezeMapEnabled)
+                if (freezeMapEnabled && !string.IsNullOrEmpty(storedMap))
                 {
-                    // 再フック時は直前のstoredMapを優先して再適用する
-                    if (!string.IsNullOrEmpty(storedMap))
-                    {
-                        var mapKey = LevelSelectorControl.Levels.Keys.FirstOrDefault(k => LevelSelectorControl.Levels[k] == storedMap);
-                        SetMapLock(storedMap, mapKey, true);
-                    }
-                    else
-                    {
-                        // 保持値がない場合のみ現在Mapを保持してfreeze開始
-                        freezeLevelCheckbox_CheckedChanged(this, EventArgs.Empty);
-                    }
+                    SetMapLock(storedMap, GetLevelDisplayName(storedMap));
                 }
 
                 /*
@@ -368,7 +339,6 @@ namespace Crash.Helper.Controls
 
         public void ToggleFreezeLives() { if (Enabled) freezeLivesCheckbox.Checked = !freezeLivesCheckbox.Checked; }
         public void ToggleFreezeMasks() { if (Enabled) freezeMasksCheckbox.Checked = !freezeMasksCheckbox.Checked; }
-        public void ToggleCurrentLevel() { if (Enabled) freezeLevelCheckbox.Checked = !freezeLevelCheckbox.Checked; }
 
         private void StopAllTimers()
         {
@@ -387,6 +357,7 @@ namespace Crash.Helper.Controls
             updateSuspended = true;
             ++levelLockRevision;
             mapLockActive = false;
+            if (restartLoading != null) ClearPendingSecret();
             secretLevelTimer.Stop();
             maskStatusTimer.Stop();
             var lives = livesFreezeTimer; livesFreezeTimer = null;
