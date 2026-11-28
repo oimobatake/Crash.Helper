@@ -39,7 +39,7 @@ namespace Crash.Helper.Controls
         {
             process = target; profile = memoryProfile;
             Enabled = !closing && process != null && profile != null;
-            instantRespawn.Enabled = ReferenceEquals(profile, GameMemoryProfile.Steam);
+            instantRespawn.Enabled = profile?.Respawn != null;
             Configure();
             ConfigureRespawn();
         }

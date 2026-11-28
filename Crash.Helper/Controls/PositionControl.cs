@@ -41,7 +41,7 @@ namespace Crash.Helper.Controls
         internal Func<Task> ResetCameraAfterTeleport { get; set; }
         private float[] displayedPosition;
         private long bindingVersion;
-        private bool UsesEngine => ReferenceEquals(memory.Profile, GameMemoryProfile.Steam);
+        private bool UsesEngine => memory.Profile?.PositionStores != null;
         internal bool GroupEnabled { get; private set; } = true;
         internal bool InputDisabled => !GroupEnabled || (UsesEngine ? !runtimeAvailable : loading || fadeBlocked || fadeWriteDisabled);
         internal event Action InputStateChanged;

@@ -22,6 +22,17 @@ namespace Crash.Helper.Memory
         internal byte?[] LevelLockPattern { get; private set; }
         internal LevelRestartProfile Restart { get; private set; }
         internal Camera.CameraMemoryProfile Camera { get; private set; }
+        internal int PlayerManager { get; private set; }
+        internal int CameraSystem { get; private set; }
+        internal int FrameClock { get; private set; }
+        internal int WorldPositionGetter { get; private set; }
+        internal int ActorTeleport { get; private set; }
+        internal int ActorTeleportSlot { get; private set; }
+        internal int[] PositionStores { get; private set; }
+        internal int PhysicsStoreCall { get; private set; }
+        internal Memory.Masks.MaskEventProfile MaskEvents { get; private set; }
+        internal Memory.Respawn.RespawnMemoryProfile Respawn { get; private set; }
+        internal bool RelativeScriptFields { get; private set; }
 
         internal static readonly GameMemoryProfile Steam = new GameMemoryProfile
         {
@@ -29,6 +40,11 @@ namespace Crash.Helper.Memory
             Fade = new[] { 0x01A8FEB8, 0x374 },
             Loading = new[] { 0x01A8FEB8, 0xA0, 0x22C },
             Camera = Memory.Camera.CameraMemoryProfile.Steam,
+            PlayerManager = 0x1A665E8, CameraSystem = 0x1A890E0, FrameClock = 0x1A61888,
+            WorldPositionGetter = 0xC003B0, ActorTeleport = 0x508EA0, ActorTeleportSlot = 0x200,
+            PositionStores = new[] { 0xC0582A, 0xC05B6D, 0x12C9578 }, PhysicsStoreCall = 0x1133DE0,
+            MaskEvents = new Memory.Masks.MaskEventProfile(0x4E3830, 0xDDC490, 0xCBC2A0, 0xC988C0, 0xC5EF20, 0xDF0E10, 0xCBC740),
+            Respawn = Memory.Respawn.RespawnMemoryProfile.Steam,
             PositionCodeOffset = 0x12C9578,
             FadeCodeOffset = 0x11D6EF, FadeOriginal = new byte[] { 0x0F, 0x29, 0x41, 0x10 },
             Lives = new[] { 0x01AA27C8, 0x10 },
@@ -53,10 +69,17 @@ namespace Crash.Helper.Memory
 
         internal static readonly GameMemoryProfile Xbox = new GameMemoryProfile
         {
-            Name = "Xbox(PC)", ModuleSize = 30633984,
+            Name = "Xbox(PC)", ModuleSize = 30633984, RelativeScriptFields = true,
             Fade = new[] { 0x01AB7AE0, 0x374 },
             Loading = new[] { 0x01AB7AE0, 0xA0, 0x22C },
             Camera = Memory.Camera.CameraMemoryProfile.Xbox,
+            PlayerManager = 0x1A8DCC8, CameraSystem = 0x1AB09E0, FrameClock = 0x1A8B5B0,
+            WorldPositionGetter = 0xBD4E80, ActorTeleport = 0x4F6130, ActorTeleportSlot = 0x218,
+            PositionStores = new[] { 0xBDAA05, 0xBDAD7C, 0x12E2818 }, PhysicsStoreCall = 0x114D180,
+            MaskEvents = new Memory.Masks.MaskEventProfile(0x4C8710, 0xDC8B60, 0xC940C0, 0xC6EC50, 0xC33BF0, 0xDDFB60,
+                timerHandleGetter: 0x7B0C0, timerRetain: 0xDDFB50, timerRemove: 0xCB0370, timerStopWrapper: 0xC94678,
+                deltaFieldOffset: 0, deltaStorageOffset: 0x10),
+            Respawn = Memory.Respawn.RespawnMemoryProfile.Xbox,
             PositionCodeOffset = 0x12E2818,
             FadeCodeOffset = 0x10C47A, FadeOriginal = new byte[] { 0x0F, 0x11, 0x41, 0x10 },
             Lives = new[] { 0x01AC9C00, 0x10 },

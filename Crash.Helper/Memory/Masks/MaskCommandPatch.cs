@@ -16,14 +16,24 @@ namespace Crash.Helper.Memory.Masks
 
         internal MaskCommandPatch(MaskMemory memory)
         {
-            this.memory = memory; hook = memory.Base + MaskCommandCode.HookOffset;
+            this.memory = memory;
+            var profile = memory.Profile.MaskEvents;
+            hook = memory.Base + profile.Hook;
             memory.Require(hook, MaskCommandCode.Original);
-            memory.Require(memory.Base + 0xDDC490, new byte[] { 0x48, 0x89, 0x5C, 0x24, 8, 0x57, 0x48, 0x83, 0xEC, 0x20 });
-            memory.Require(memory.Base + 0xC988C0, new byte[] { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x6B, 0x18, 0x56, 0x41, 0x56 });
-            memory.Require(memory.Base + 0xCBC2A0, new byte[] { 0xC7, 0x41, 0x10, 0, 0, 0, 0, 0x48, 0x89, 0x11 });
-            memory.Require(memory.Base + 0xC5EF20, new byte[] { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9 });
-            memory.Require(memory.Base + 0xDF0E10, new byte[] { 0x48, 0x85, 0xC9, 0x0F, 0x85 });
-            memory.Require(memory.Base + 0xCBC740, new byte[] { 0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x80, 0x79, 0x4D, 0 });
+            memory.Require(memory.Base + profile.Allocate, new byte[] { 0x48, 0x89, 0x5C, 0x24, 8, 0x57, 0x48, 0x83, 0xEC, 0x20 });
+            memory.Require(memory.Base + profile.Invoke, new byte[] { 0x4C, 0x8B, 0xDC, 0x49, 0x89, 0x6B, 0x18, 0x56, 0x41, 0x56 });
+            memory.Require(memory.Base + profile.MakeVariant, new byte[] { 0xC7, 0x41, 0x10, 0, 0, 0, 0, 0x48, 0x89, 0x11 });
+            memory.Require(memory.Base + profile.ReleaseVariant, new byte[] { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9 });
+            memory.Require(memory.Base + profile.Release, new byte[] { 0x48, 0x85, 0xC9, 0x0F, 0x85 });
+            if (profile.StopTimer != 0)
+                memory.Require(memory.Base + profile.StopTimer, new byte[] { 0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x80, 0x79, 0x4D, 0 });
+            else
+            {
+                memory.Require(memory.Base + profile.TimerStopWrapper, new byte[] { 0x80, 0x7F, 0x4D, 0, 0x0F, 0x84 });
+                memory.Require(memory.Base + profile.TimerHandleGetter, new byte[] { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x01 });
+                memory.Require(memory.Base + profile.TimerRetain, new byte[] { 0x48, 0x85, 0xC9, 0x74, 0x09, 0x48, 0x83, 0xC1, 0x08 });
+                memory.Require(memory.Base + profile.TimerRemove, new byte[] { 0x40, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x41, 0x10 });
+            }
             int thread = memory.Process.Threads.Cast<ProcessThread>().OrderBy(t => t.StartTime).First().Id;
             long anchor = hook & ~65535L;
             for (long distance = 65536; cave == 0 && distance < 0x10000000; distance += 65536)
@@ -34,7 +44,7 @@ namespace Crash.Helper.Memory.Masks
                 }
             if (cave == 0) throw new InvalidOperationException("Could not allocate the mask dispatcher.");
             data = cave + 4096; jump = MaskCommandCode.Jump(hook, cave);
-            Write(cave, MaskCommandCode.Build(cave, data, memory.Base, thread));
+            Write(cave, MaskCommandCode.Build(cave, data, memory.Base, thread, profile));
             uint previous;
             ProcessNative.Check(ProcessNative.VirtualProtectEx(memory.Handle, new IntPtr(cave), (UIntPtr)4096, 0x20, out previous), "Protect mask dispatcher");
             ProcessNative.Check(ProcessNative.FlushInstructionCache(memory.Handle, new IntPtr(cave), (UIntPtr)4096), "Flush mask dispatcher");

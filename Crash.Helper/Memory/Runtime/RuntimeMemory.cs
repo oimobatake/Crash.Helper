@@ -21,15 +21,16 @@ namespace Crash.Helper.Memory.Runtime
         internal readonly Process Process;
         internal readonly IntPtr Handle;
         internal readonly long Base;
+        internal readonly GameMemoryProfile Profile;
         internal RuntimeMemory(Process target, GameMemoryProfile profile = null)
         {
-            profile = profile ?? GameMemoryProfile.Steam;
+            Profile = profile ?? GameMemoryProfile.Steam;
             Process = System.Diagnostics.Process.GetProcessById(target.Id);
             try
             {
                 var module = Process.MainModule;
-                if (module.ModuleMemorySize != profile.ModuleSize)
-                    throw new NotSupportedException($"Engine memory requires the inspected {profile.Name} build.");
+                if (module.ModuleMemorySize != Profile.ModuleSize)
+                    throw new NotSupportedException($"Engine memory requires the inspected {Profile.Name} build.");
                 Base = module.BaseAddress.ToInt64();
                 Handle = ProcessNative.OpenProcess(0xC38, false, Process.Id);
                 ProcessNative.Check(Handle != IntPtr.Zero, "Open engine transform memory");

@@ -22,9 +22,18 @@ namespace Crash.Helper.Memory.Runtime
             { long field = Number(array + i * 8); result[Text(Number(field + 0x30))] = checked((int)Number(field + 0x18, 4)); }
             fieldCache[meta] = result; return result;
         }
+
+        private long ScriptFieldStorage(long address, Dictionary<string, int> fields, List<RuntimeGuard> guards)
+        {
+            // Xbox metadata describes authored fields relative to the dynamic field buffer.
+            if (!Profile.RelativeScriptFields) return address;
+            if (!fields.TryGetValue("_dynamicFieldMemory", out int offset))
+                throw new InvalidOperationException("The script field storage is unavailable.");
+            return Pointer(guards, address + offset);
+        }
         internal long LocalPlayer(List<RuntimeGuard> guards, bool allowMissing = false)
         {
-            long manager = Pointer(guards, Base + 0x1A665E8, allowMissing);
+            long manager = Pointer(guards, Base + Profile.PlayerManager, allowMissing);
             if (manager == 0) return 0;
             Type(manager, "CPlayerManager");
             long list = Pointer(guards, manager + 0x10, allowMissing);
@@ -45,7 +54,7 @@ namespace Crash.Helper.Memory.Runtime
         {
             Type(actor, "CActor"); Capture(guards, actor); long id = Capture(guards, actor + 0x88, 4);
             if (Capture(guards, actor + 0x38, 4, 0x105) != 0x105) throw new InvalidOperationException("The player actor is not spawned.");
-            if (Number(Number(actor) + 0x200) != Base + 0x508EA0) throw new InvalidOperationException("The actor teleport method does not match.");
+            if (Number(Number(actor) + Profile.ActorTeleportSlot) != Base + Profile.ActorTeleport) throw new InvalidOperationException("The actor teleport method does not match.");
             return id;
         }
         internal PlayerBinding Player()
@@ -56,7 +65,7 @@ namespace Crash.Helper.Memory.Runtime
                 if (cachedPlayer != null && Matches(cachedPlayer.Guards)) return cachedPlayer;
                 cachedPlayer = null; fieldCache.Clear();
                 var binding = new PlayerBinding(); var guards = binding.Guards;
-                binding.SceneFirst = Capture(guards, Base + 0x1A5C6E0); binding.SceneSecond = Capture(guards, Base + 0x1A5C6E8);
+                binding.SceneFirst = Capture(guards, Base + Profile.CurrentLevel[0]); binding.SceneSecond = Capture(guards, Base + Profile.CurrentLevel[0] + 8);
                 binding.Player = LocalPlayer(guards);
                 long handle = Pointer(guards, binding.Player + 0x10);
                 binding.Actor = Pointer(guards, handle + 0x28); binding.ActorId = Actor(binding.Actor, guards);
@@ -95,16 +104,17 @@ namespace Crash.Helper.Memory.Runtime
                         var fields = Fields(component);
                         var ride = fields.FirstOrDefault(f => f.Key.StartsWith("RideEntity", StringComparison.Ordinal) || (f.Key.StartsWith("Ride", StringComparison.Ordinal) && f.Key.EndsWith("Entity", StringComparison.Ordinal)));
                         if (ride.Key == null) continue;
+                        long storage = ScriptFieldStorage(component, fields, guards);
                         bool updating = false;
                         foreach (var updater in fields.Where(f => f.Key.IndexOf("updateNodeUpdater", StringComparison.Ordinal) >= 0))
                         {
-                            long update = Capture(guards, component + updater.Value);
+                            long update = Capture(guards, storage + updater.Value);
                             if (update == 0) continue;
                             Type(update, "CUpdateNodeUpdater");
                             if (Capture(guards, update + 0x20) != 0) updating = true;
                         }
                         if (!updating) continue;
-                        long rideHandle = Capture(guards, component + ride.Value);
+                        long rideHandle = Capture(guards, storage + ride.Value);
                         if (rideHandle == 0) continue;
                         long driver = Capture(guards, rideHandle + 0x28);
                         // A ride script can keep its updater and an empty weak handle after dismount.
@@ -134,8 +144,7 @@ namespace Crash.Helper.Memory.Runtime
                         }
                     }
                 }
-                long stateRoot = Pointer(guards, Base + 0x1A69A98), state = Pointer(guards, stateRoot + 0x30);
-                if (Capture(guards, state + 0x15C0, 1) != 0) { PlayerUnavailableReason = "The player is dead."; return null; }
+                if (CapturePlayerDeathFlag(guards) != 0) { PlayerUnavailableReason = "The player is dead."; return null; }
                 if (!Matches(guards)) { PlayerUnavailableReason = "The player changed during discovery."; return null; }
                 cachedPlayer = binding; return binding;
             }
@@ -160,7 +169,7 @@ namespace Crash.Helper.Memory.Runtime
                 Capture(bodyGuards, physics);
                 if (Capture(bodyGuards, physics + 0x18) != actor) return 0;
                 long bodyId = Capture(bodyGuards, physics + 0x50, 4);
-                long world = Pointer(bodyGuards, Base + 0x1A5C160);
+                long world = Pointer(bodyGuards, Base + Profile.Position[0][0]);
                 if (Capture(bodyGuards, physics + 0x58) != world) return 0;
                 long bodies = Pointer(bodyGuards, world + 0x20);
                 long bodyCapacity = Capture(bodyGuards, world + 0x28, 4);
@@ -197,7 +206,7 @@ namespace Crash.Helper.Memory.Runtime
             try
             {
                 var subject = new PlayerBinding(); var guards = subject.Guards;
-                subject.SceneFirst = Capture(guards, Base + 0x1A5C6E0); subject.SceneSecond = Capture(guards, Base + 0x1A5C6E8);
+                subject.SceneFirst = Capture(guards, Base + Profile.CurrentLevel[0]); subject.SceneSecond = Capture(guards, Base + Profile.CurrentLevel[0] + 8);
                 subject.Actor = CameraSubject(guards); if (subject.Actor == 0) return null;
                 subject.ActorId = Number(subject.Actor + 0x88, 4); subject.Parent = Capture(guards, subject.Actor + 0x10);
                 subject.Driver = subject.Actor; subject.DriverId = subject.ActorId;
@@ -213,11 +222,22 @@ namespace Crash.Helper.Memory.Runtime
                 long player = LocalPlayer(guards), handle = Pointer(guards, player + 0x10), actor = Pointer(guards, handle + 0x28);
                 Type(actor, "CActor"); Capture(guards, actor); Capture(guards, actor + 0x88, 4);
                 if (Capture(guards, actor + 0x38, 4, 0x105) != 0x105) return 0;
-                long root = Pointer(guards, Base + 0x1A69A98), state = Pointer(guards, root + 0x30);
-                return Capture(guards, state + 0x15C0, 1) == 0 ? actor : 0;
+                return CapturePlayerDeathFlag(guards) == 0 ? actor : 0;
             }
             catch (Win32Exception) { return 0; }
             catch (InvalidOperationException) { return 0; }
+        }
+
+        private long CapturePlayerDeathFlag(List<RuntimeGuard> guards, bool allowMissing = false)
+        {
+            int[] offsets = Profile.DeathFlag;
+            long address = Base;
+            for (int i = 0; i < offsets.Length - 1; i++)
+            {
+                address = Pointer(guards, address + offsets[i], allowMissing);
+                if (address == 0) return 0;
+            }
+            return Capture(guards, address + offsets[offsets.Length - 1], 1);
         }
     }
 }

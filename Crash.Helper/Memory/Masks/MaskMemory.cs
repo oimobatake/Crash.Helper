@@ -49,6 +49,7 @@ namespace Crash.Helper.Memory.Masks
         internal readonly Process Process;
         internal readonly IntPtr Handle;
         internal readonly long Base;
+        internal readonly GameMemoryProfile Profile;
         private MaskBinding binding;
         private long countAddress, invincibleAddress, deadAddress, damagedInvulnerableAddress;
         private readonly List<MaskGuard> variableGuards = new List<MaskGuard>();
@@ -68,8 +69,9 @@ namespace Crash.Helper.Memory.Masks
             try
             {
                 var module = Process.MainModule;
-                if (module.ModuleMemorySize != GameMemoryProfile.Steam.ModuleSize)
-                    throw new NotSupportedException("Mask events are supported by the inspected Steam build only.");
+                Profile = GameMemoryProfile.FromModuleSize(module.ModuleMemorySize);
+                if (Profile?.MaskEvents == null)
+                    throw new NotSupportedException("Mask events require a recognized game build.");
                 Base = module.BaseAddress.ToInt64();
                 Handle = ProcessNative.OpenProcess(0xC38, false, Process.Id);
                 ProcessNative.Check(Handle != IntPtr.Zero, "Open mask memory");
@@ -139,7 +141,7 @@ namespace Crash.Helper.Memory.Masks
         private void LocateVariables()
         {
             variableGuards.Clear();
-            long root = Pointer(variableGuards, Base + 0x1A69A98);
+            long root = Pointer(variableGuards, Base + Profile.Masks[0]);
             long state = Pointer(variableGuards, root + 0x20);
             long store = Pointer(variableGuards, state + 0x21F8);
             long table = Pointer(variableGuards, store + 0x10);
@@ -167,14 +169,17 @@ namespace Crash.Helper.Memory.Masks
         private MaskBinding Discover()
         {
             var result = new MaskBinding(); var guards = result.Guards;
-            long loading = Pointer(guards, Base + 0x1A8FEB8), scene = Pointer(guards, loading + 0xA0);
-            if (Capture(guards, scene + 0x22C, 1) != 0) throw new MaskNotReadyException("The mask scene is loading.");
-            long pause = Pointer(guards, Base + 0x1A5B010);
-            guards.Add(new MaskGuard(pause + 0x100, 0, 1));
-            result.Level = Text(Base + 0x1A5C6E0, 128);
+            var loadingOffsets = Profile.Loading;
+            long loading = Pointer(guards, Base + loadingOffsets[0]), scene = Pointer(guards, loading + loadingOffsets[1]);
+            if (Capture(guards, scene + loadingOffsets[2], 1) != 0) throw new MaskNotReadyException("The mask scene is loading.");
+            var pauseOffsets = Profile.Camera.PauseMenu;
+            long pause = Pointer(guards, Base + pauseOffsets[0]);
+            guards.Add(new MaskGuard(pause + pauseOffsets[1], 0, 1));
+            long levelAddress = Base + Profile.CurrentLevel[0];
+            result.Level = Text(levelAddress, 128);
             if (result.Level.Length == 0) throw new MaskNotReadyException("No active mask level.");
-            for (int i = 0; i <= Encoding.UTF8.GetByteCount(result.Level); i += 8) Capture(guards, Base + 0x1A5C6E0 + i);
-            long manager = Pointer(guards, Base + 0x1A665E8); RequireType(manager, "CPlayerManager");
+            for (int i = 0; i <= Encoding.UTF8.GetByteCount(result.Level); i += 8) Capture(guards, levelAddress + i);
+            long manager = Pointer(guards, Base + Profile.PlayerManager); RequireType(manager, "CPlayerManager");
             long array;
             var players = List(Pointer(guards, manager + 0x10), "CPlayerList", 64, guards, out array);
             var local = players.Select((p, i) => new { Address = p, Index = i }).Where(p => p.Address != 0 && Number(p.Address + 0x94, 4) == 0).ToArray();
@@ -214,6 +219,7 @@ namespace Crash.Helper.Memory.Masks
                 else if (name == RemoveEvent)
                 {
                     if (result.RemoveMethod != 0) throw new InvalidOperationException("Mask loss event is not unique.");
+                    if (Profile.MaskEvents.DeltaStorageOffset != 0) RequireDynamicDeltaFields(message);
                     result.RemoveMethod = method; result.RemoveMeta = message;
                 }
                 else if (name == RefreshEvent)
@@ -252,6 +258,8 @@ namespace Crash.Helper.Memory.Masks
             int fieldCount = checked((int)Number(ownerMeta + 0x18, 4));
             if (fieldCount < 1 || fieldCount > 1024) throw new InvalidOperationException("Invalid mask manager fields.");
             long fields = Number(ownerMeta + 0x28);
+            long storage = Profile.RelativeScriptFields ? Pointer(guards, result.Owner + 0x30) : result.Owner;
+            int minimumOffset = Profile.RelativeScriptFields ? 0 : 0x40;
             bool timerFieldFound = false;
             for (int i = 0; i < fieldCount; i++)
             {
@@ -261,18 +269,18 @@ namespace Crash.Helper.Memory.Masks
                 {
                     RequireType(field, "igIntMetaField");
                     long stateOffset = Capture(guards, field + 0x18, 4);
-                    if (stateOffset < 0x40 || stateOffset > 0x2000) throw new InvalidOperationException("Invalid mask runtime state field.");
-                    if (name == "currentState") result.RuntimeStateAddress = result.Owner + stateOffset;
-                    else result.MinimumAddress = result.Owner + stateOffset;
+                    if (stateOffset < minimumOffset || stateOffset > 0x2000) throw new InvalidOperationException("Invalid mask runtime state field.");
+                    if (name == "currentState") result.RuntimeStateAddress = storage + stateOffset;
+                    else result.MinimumAddress = storage + stateOffset;
                     continue;
                 }
                 if (name != "_Internal_TimerAction_id_wwl6fvoo_timer") continue;
                 RequireType(field, "igObjectRefMetaField");
                 long offset = Capture(guards, field + 0x18, 4);
-                if (offset < 0x40 || offset > 0x2000) throw new InvalidOperationException("Invalid mask timer field.");
+                if (offset < minimumOffset || offset > 0x2000) throw new InvalidOperationException("Invalid mask timer field.");
                 timerFieldFound = true;
                 // The engine creates this timer lazily on the first third-mask pickup in each scene.
-                result.InvincibilityTimer = Capture(guards, result.Owner + offset);
+                result.InvincibilityTimer = Capture(guards, storage + offset);
                 if (result.InvincibilityTimer != 0)
                 {
                     RequireType(result.InvincibilityTimer, "igVscTimer");
@@ -283,6 +291,30 @@ namespace Crash.Helper.Memory.Masks
             if (result.RuntimeStateAddress == 0) throw new InvalidOperationException("Mask runtime state field is unavailable.");
             if (result.MinimumAddress == 0) throw new InvalidOperationException("Mask assist minimum field is unavailable.");
             return result;
+        }
+
+        private void RequireDynamicDeltaFields(long message)
+        {
+            long count = Number(message + 0x18, 4);
+            if (count < 1 || count > 1024) throw new InvalidOperationException("Invalid mask loss message fields.");
+            long fields = Number(message + 0x28);
+            bool storageFound = false, deltaFound = false;
+            for (int i = 0; i < count; i++)
+            {
+                long field = Number(fields + i * 8);
+                switch (Text(Number(field + 0x30)))
+                {
+                    case "_dynamicFieldMemory":
+                        RequireType(field, "igRawRefMetaField");
+                        storageFound = Number(field + 0x18, 4) == Profile.MaskEvents.DeltaStorageOffset;
+                        break;
+                    case "Field_id_hu4nt8ir":
+                        RequireType(field, "igIntMetaField");
+                        deltaFound = Number(field + 0x18, 4) == Profile.MaskEvents.DeltaFieldOffset;
+                        break;
+                }
+            }
+            if (!storageFound || !deltaFound) throw new InvalidOperationException("The mask loss message layout does not match this build.");
         }
 
         internal MaskSnapshot Snapshot()
@@ -298,12 +330,15 @@ namespace Crash.Helper.Memory.Masks
             int count = checked((int)Number(countAddress, 4));
             bool invincible = Number(invincibleAddress, 1) != 0, dead = Number(deadAddress, 1) != 0;
             bool damagedInvulnerable = Number(damagedInvulnerableAddress, 1) != 0;
-            long loading = Number(Base + 0x1A8FEB8), pause = Number(Base + 0x1A5B010);
-            bool paused = pause == 0 || Number(pause + 0x100, 1) != 0;
-            if (loading == 0 || Number(loading + 0xA0) == 0 || Number(Number(loading + 0xA0) + 0x22C, 1) != 0)
+            var loadingOffsets = Profile.Loading;
+            var pauseOffsets = Profile.Camera.PauseMenu;
+            long loading = Number(Base + loadingOffsets[0]), pause = Number(Base + pauseOffsets[0]);
+            bool paused = pause == 0 || Number(pause + pauseOffsets[1], 1) != 0;
+            long scene = loading == 0 ? 0 : Number(loading + loadingOffsets[1]);
+            if (scene == 0 || Number(scene + loadingOffsets[2], 1) != 0)
             { binding = null; return new MaskSnapshot { Count = count, Invincible = invincible, DamagedInvulnerable = damagedInvulnerable, Dead = dead, Paused = paused }; }
             // Pause blocks execution, not discovery/readback. Ignore only the pause-byte guard here.
-            if (binding == null || !Matches(binding.Guards.Where(g => g.Address != pause + 0x100))) binding = Discover();
+            if (binding == null || !Matches(binding.Guards.Where(g => g.Address != pause + pauseOffsets[1]))) binding = Discover();
             return new MaskSnapshot { Count = count, Invincible = invincible, DamagedInvulnerable = damagedInvulnerable, Dead = dead, Paused = paused,
                 RuntimeState = unchecked((int)Number(binding.RuntimeStateAddress, 4)),
                 Minimum = checked((int)Number(binding.MinimumAddress, 4)),

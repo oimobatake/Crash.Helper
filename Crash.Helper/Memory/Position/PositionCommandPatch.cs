@@ -25,12 +25,12 @@ namespace Crash.Helper.Memory.Position
 
         internal PositionCommandPatch(RuntimeMemory memory)
         {
-            this.memory = memory; hook = memory.Base + 0xC003B0;
+            this.memory = memory; hook = memory.Base + memory.Profile.WorldPositionGetter;
             memory.Require(hook, Original);
-            memory.Require(memory.Base + 0x508EA0, new byte[] { 0x48, 0x89, 0x5C, 0x24, 8, 0x57, 0x48, 0x81, 0xEC, 0x80, 0, 0, 0 });
+            memory.Require(memory.Base + memory.Profile.ActorTeleport, new byte[] { 0x48, 0x89, 0x5C, 0x24, 8, 0x57, 0x48, 0x81, 0xEC, 0x80, 0, 0, 0 });
             thread = memory.Process.Threads.Cast<ProcessThread>().OrderBy(t => t.StartTime).First().Id;
             cave = memory.Allocate(hook, 12288); data = cave + 4096; jump = RuntimeCode.Jump(hook, cave);
-            memory.Write(cave, Build(cave, data, memory.Base, thread)); memory.Protect(cave);
+            memory.Write(cave, Build(cave, data, memory.Base, thread, memory.Profile)); memory.Protect(cave);
         }
         private void Install()
         {
@@ -42,13 +42,14 @@ namespace Crash.Helper.Memory.Position
                 catch { memory.WriteCode(hook, Original); throw; }
             });
         }
-        internal static byte[] Build(long cave, long data, long module, int thread)
+        internal static byte[] Build(long cave, long data, long module, int thread, GameMemoryProfile profile)
         {
+            long getter = module + profile.WorldPositionGetter, teleport = module + profile.ActorTeleport;
             var c = new RuntimeCode(cave); c.Save();
             c.Emit(0x65, 0x81, 0x3C, 0x25, 0x48, 0, 0, 0); c.Int(thread); c.Branch("restore", 0x0F, 0x85);
             c.Emit(0xB8, 1, 0, 0, 0, 0xB9, 2, 0, 0, 0); c.Rip(data, 0xF0, 0x0F, 0xB1, 0x0D); c.Branch("restore", 0x0F, 0x85);
             c.Guards(data, "changed");
-            c.Rip(data + 16, 0x48, 0x8B, 0x0D); c.Rip(data + 48, 0x48, 0x8D, 0x15); c.Call(module + 0xC003B0);
+            c.Rip(data + 16, 0x48, 0x8B, 0x0D); c.Rip(data + 48, 0x48, 0x8D, 0x15); c.Call(getter);
             c.Rip(data + 8, 0x8B, 0x05); c.Emit(0x85, 0xC0); c.Branch("success", 0x0F, 0x84);
             for (int axis = 0; axis < 3; axis++)
             {
@@ -60,18 +61,18 @@ namespace Crash.Helper.Memory.Position
                 c.Label("axis" + axis);
             }
             c.Rip(data + 16, 0x48, 0x8B, 0x05); c.Rip(data + 24, 0x48, 0x3B, 0x05); c.Branch("hero", 0x0F, 0x84);
-            c.Rip(data + 24, 0x48, 0x8B, 0x0D); c.Rip(data + 64, 0x48, 0x8D, 0x15); c.Call(module + 0xC003B0);
+            c.Rip(data + 24, 0x48, 0x8B, 0x0D); c.Rip(data + 64, 0x48, 0x8D, 0x15); c.Call(getter);
             for (int axis = 0; axis < 3; axis++)
             {
                 c.Rip(data + 64 + axis * 4, 0xF3, 0x0F, 0x10, 0x05); c.Rip(data + 80 + axis * 4, 0xF3, 0x0F, 0x58, 0x05);
                 c.Rip(data + 64 + axis * 4, 0xF3, 0x0F, 0x11, 0x05);
             }
-            c.Rip(data + 24, 0x48, 0x8B, 0x0D); c.Rip(data + 64, 0x48, 0x8D, 0x15); c.Call(module + 0x508EA0);
-            c.Label("hero"); c.Rip(data + 16, 0x48, 0x8B, 0x0D); c.Rip(data + 48, 0x48, 0x8D, 0x15); c.Call(module + 0x508EA0);
+            c.Rip(data + 24, 0x48, 0x8B, 0x0D); c.Rip(data + 64, 0x48, 0x8D, 0x15); c.Call(teleport);
+            c.Label("hero"); c.Rip(data + 16, 0x48, 0x8B, 0x0D); c.Rip(data + 48, 0x48, 0x8D, 0x15); c.Call(teleport);
             c.Label("success"); c.RipImmediate(data + 4, 1, 0xC7, 0x05); c.Branch("complete", 0xE9);
             c.Label("changed"); c.RipImmediate(data + 4, 2, 0xC7, 0x05);
             c.Label("complete"); c.RipImmediate(data, 0, 0xC7, 0x05);
-            c.Label("restore"); c.Restore(); c.Emit(Original); c.Emit(RuntimeCode.Jump(c.Address, module + 0xC003B5));
+            c.Label("restore"); c.Restore(); c.Emit(Original); c.Emit(RuntimeCode.Jump(c.Address, getter + Original.Length));
             return c.Finish();
         }
         internal void Poll()

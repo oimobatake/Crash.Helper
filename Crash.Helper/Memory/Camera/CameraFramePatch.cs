@@ -12,6 +12,7 @@ namespace Crash.Helper.Memory.Camera
     {
         private readonly RuntimeMemory memory;
         private readonly long hook;
+        private readonly CameraFrameProfile frame;
         private long cave, header, model, actor, epoch, returnRequest;
         private int groups;
         private bool installed, followSuspended, orbit, returnPending;
@@ -29,7 +30,12 @@ namespace Crash.Helper.Memory.Camera
         private List<RuntimeGuard> returnGuards;
         private byte[] jump;
         private List<RuntimeGuard> binding;
-        internal CameraFramePatch(RuntimeMemory memory) { this.memory = memory; hook = memory.Base + CameraFrameCode.Hook; }
+        internal CameraFramePatch(RuntimeMemory memory)
+        {
+            this.memory = memory;
+            frame = memory.Profile.Camera.Frame;
+            hook = memory.Base + frame.Hook;
+        }
 
         internal void Enable(bool xyz, bool rotation)
         {
@@ -46,7 +52,7 @@ namespace Crash.Helper.Memory.Camera
             if (next == 0) desired = null;
             else if (desired != null && current != null) desired = current;
             if (next != 0) EnsureInstalled();
-            if (installed) Publish(released && actor != 0 && !LoadingMemory.Read(memory.Process, GameMemoryProfile.Steam.Loading, memory.Base));
+            if (installed) Publish(released && actor != 0 && !LoadingMemory.Read(memory.Process, memory.Profile.Loading, memory.Base));
             RestoreWhenIdle();
         }
         internal void ReturnToPlayer()
@@ -58,26 +64,26 @@ namespace Crash.Helper.Memory.Camera
         private void EnsureInstalled()
         {
             if (installed) return;
-            memory.Require(hook, CameraFrameCode.Original);
-            memory.Require(memory.Base + 0x500F10, new byte[] { 0x48, 0x89, 0x5C, 0x24 });
-            memory.Require(memory.Base + 0x36DA30, new byte[] { 0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x20 });
-            memory.Require(memory.Base + 0x36B7B0, new byte[] { 0x48, 0x89, 0x7C, 0x24, 0x18, 0x41, 0x56 });
+            memory.Require(hook, frame.Original);
+            memory.Require(memory.Base + frame.Commit, new byte[] { 0x48, 0x89, 0x5C, 0x24 });
+            memory.Require(memory.Base + frame.ActivateBox, new byte[] { 0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x20 });
+            memory.Require(memory.Base + frame.Reset, frame.ResetEntry);
             if (cave == 0)
             {
-                cave = memory.Allocate(hook, 20480); header = cave + 4096; jump = RuntimeCode.Jump(hook, cave, 8);
-                memory.Write(cave, CameraFrameCode.Build(cave, header, memory.Base)); memory.Protect(cave);
+                cave = memory.Allocate(hook, 20480); header = cave + 4096; jump = RuntimeCode.Jump(hook, cave, frame.Original.Length);
+                memory.Write(cave, CameraFrameCode.Build(cave, header, memory.Base, memory.Profile)); memory.Protect(cave);
             }
             memory.WhilePaused(() =>
             {
-                memory.Require(hook, CameraFrameCode.Original);
+                memory.Require(hook, frame.Original);
                 ProcessNative.RelocateThreads(memory.Process, rip =>
                 {
-                    if (rip == hook + 3) return cave + 0xF00;
-                    if (rip > hook && rip < hook + 8) throw new InvalidOperationException("Unexpected camera commit instruction boundary.");
+                    if (rip == hook + frame.ModelArgument.Length) return cave + 0xF00;
+                    if (rip > hook && rip < hook + frame.Original.Length) throw new InvalidOperationException("Unexpected camera commit instruction boundary.");
                     return rip;
                 });
                 try { memory.WriteCode(hook, jump); installed = true; }
-                catch { memory.WriteCode(hook, CameraFrameCode.Original); throw; }
+                catch { memory.WriteCode(hook, frame.Original); throw; }
             });
             Publish(false);
         }
@@ -142,7 +148,7 @@ namespace Crash.Helper.Memory.Camera
                 if (desired == null && groups != 0)
                 {
                     desired = AutomaticPose();
-                    if (desired == null && LoadingMemory.Read(memory.Process, GameMemoryProfile.Steam.Camera.PauseMenu, memory.Base)) desired = (float[])values.Clone();
+                    if (desired == null && LoadingMemory.Read(memory.Process, memory.Profile.Camera.PauseMenu, memory.Base)) desired = (float[])values.Clone();
                     if (desired != null && installed) Publish(false);
                 }
                 if (desired != null)
@@ -179,7 +185,7 @@ namespace Crash.Helper.Memory.Camera
         }
         private bool ReturnExpired()
         {
-            if (LoadingMemory.Read(memory.Process, GameMemoryProfile.Steam.Camera.PauseMenu, memory.Base))
+            if (LoadingMemory.Read(memory.Process, memory.Profile.Camera.PauseMenu, memory.Base))
             {
                 returnDeadline = 0;
                 return false;
@@ -203,7 +209,7 @@ namespace Crash.Helper.Memory.Camera
             long current = memory.CurrentCamera(instance);
             if (current == 0) return;
             if (current != monitoredCamera) { monitoredCamera = 0; return; } // The game already changed cameras.
-            if (LoadingMemory.Read(memory.Process, GameMemoryProfile.Steam.Camera.PauseMenu, memory.Base)) return;
+            if (LoadingMemory.Read(memory.Process, memory.Profile.Camera.PauseMenu, memory.Base)) return;
 
             var guards = new List<RuntimeGuard>(binding);
             long box;
@@ -292,7 +298,7 @@ namespace Crash.Helper.Memory.Camera
             {
                 for (int i = 0; i < 3; i++) BitConverter.GetBytes(followOffset[i]).CopyTo(bytes, 176 + i * 4);
                 BitConverter.GetBytes(followGeneration).CopyTo(bytes, 216);
-                long clock = memory.Pointer(guards, memory.Base + 0x1A61888);
+                long clock = memory.Pointer(guards, memory.Base + memory.Profile.FrameClock);
                 if (memory.TypeName(clock) != "CClock") throw new InvalidOperationException("The camera clock is unavailable.");
                 memory.Capture(guards, clock); BitConverter.GetBytes(clock).CopyTo(bytes, 240);
             }
@@ -320,10 +326,10 @@ namespace Crash.Helper.Memory.Camera
                 if (!RuntimeMemory.Finite(current[i])) throw new ArgumentOutOfRangeException(nameof(update));
             }
             desired = current; Publish(false);
-            if (LoadingMemory.Read(memory.Process, GameMemoryProfile.Steam.Camera.PauseMenu, memory.Base))
+            if (LoadingMemory.Read(memory.Process, memory.Profile.Camera.PauseMenu, memory.Base))
                 memory.WhilePaused(() =>
                 {
-                    if (binding == null || !memory.Matches(binding) || !LoadingMemory.Read(memory.Process, GameMemoryProfile.Steam.Camera.PauseMenu, memory.Base)) return;
+                    if (binding == null || !memory.Matches(binding) || !LoadingMemory.Read(memory.Process, memory.Profile.Camera.PauseMenu, memory.Base)) return;
                     var pose = memory.Read(model, 24);
                     for (int i = 0; i < 5; i++) if ((groups & (i < 3 ? 1 : 2)) != 0)
                         BitConverter.GetBytes(current[i]).CopyTo(pose, i < 3 ? i * 4 : i == 3 ? 20 : 16);
@@ -343,8 +349,8 @@ namespace Crash.Helper.Memory.Camera
             memory.WhilePaused(() =>
             {
                 memory.Write(header, new byte[8]); memory.Require(hook, jump);
-                ProcessNative.RelocateThreads(memory.Process, rip => rip >= hook + 5 && rip < hook + 8 ? hook + 8 : rip);
-                memory.WriteCode(hook, CameraFrameCode.Original); installed = false;
+                ProcessNative.RelocateThreads(memory.Process, rip => rip >= hook + 5 && rip < hook + frame.Original.Length ? hook + frame.Original.Length : rip);
+                memory.WriteCode(hook, frame.Original); installed = false;
             });
             epoch++;
         }

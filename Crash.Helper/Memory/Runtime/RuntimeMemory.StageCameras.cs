@@ -70,11 +70,11 @@ namespace Crash.Helper.Memory.Runtime
 
         private IEnumerable<Tuple<long, List<RuntimeGuard>>> LoadedStageCameras(long instance)
         {
-            var scene = Text(Base + 0x1A5C6E0);
+            var scene = Text(Base + Profile.CurrentLevel[0]);
             if (string.IsNullOrEmpty(scene)) yield break;
             var filePrefix = "maps:/" + scene + "_camera";
             var root = new List<RuntimeGuard>();
-            long manager = Pointer(root, Base + 0x1AA1F68);
+            long manager = Pointer(root, Base + Profile.Restart.StreamingManager);
             Type(manager, "CStreamingLevelManager");
             if (Capture(root, manager + 0x28, 1) != 0 || Capture(root, manager + 0x29, 1) == 0 ||
                 Capture(root, manager + 0x2A, 1) != 0) yield break;

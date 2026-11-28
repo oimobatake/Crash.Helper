@@ -55,9 +55,6 @@ namespace Crash.Helper.Memory.Runtime
         private const string HogRider = "Scripts.Graph.Crash_Ride_Hog";
         private const string BearRider = "Scripts.Graph.Crash_Ride_Bear";
         private const string TigerRider = "Scripts.Graph.Crash_Ride_Tiger";
-        private const int VscTimerVtable = 0x17610B8;
-        private const int VectorSliderNodeDataVtable = 0x15B0600;
-        private const int DynamicObjectVtable = 0x17B79F0;
         internal const float ShortDeathDuration = 0.001f;
         // The pit callback stops the mount, so give both actors a few frames of shared fall.
         private const float SharedRideFallPlayback = 0.1f;
@@ -81,7 +78,7 @@ namespace Crash.Helper.Memory.Runtime
         {
             var result = new DeathAnimationVariable();
             var guards = result.Guards;
-            long root = Pointer(guards, Base + 0x1A69A98, allowMissing: true);
+            long root = Pointer(guards, Base + Profile.Masks[0], allowMissing: true);
             if (root == 0) return null;
             long state = Pointer(guards, root + 0x20, allowMissing: true);
             if (state == 0) return null;
@@ -122,9 +119,8 @@ namespace Crash.Helper.Memory.Runtime
             fieldCache.Clear();
             var result = new DeathSequenceTimings();
             var playerGuards = result.OwnerGuards;
-            Capture(playerGuards, Base + 0x1A5C6E0);
-            Capture(playerGuards, Base + 0x1A5C6E8);
-            Capture(playerGuards, Base + 0x1A5C6F0);
+            long scene = Base + Profile.CurrentLevel[0];
+            Capture(playerGuards, scene); Capture(playerGuards, scene + 8); Capture(playerGuards, scene + 16);
             bool inBonus = bonusRound != null && Capture(playerGuards, bonusRound.Address, 1) == 1;
             if (bonusRound != null) playerGuards.AddRange(bonusRound.Guards);
             // A stage can publish the player before it creates the actor and its animation graph.
@@ -248,17 +244,20 @@ namespace Crash.Helper.Memory.Runtime
             if (data == 0 || TypeName(data) != type + "Data") return;
             Capture(guards, data);
             // Remove the added lift from the fatal impact. The game's collision still determines when the player lands.
-            if (!Fields(data).TryGetValue(field, out int offset)) return;
-            float lift = BitConverter.ToSingle(Read(data + offset, 4), 0);
-            if (lift == original) result.Timings.Add(new DeathSequenceTiming(data + offset, lift, 0f));
+            var fields = Fields(data);
+            if (!fields.TryGetValue(field, out int offset)) return;
+            long address = ScriptFieldStorage(data, fields, guards) + offset;
+            float lift = BitConverter.ToSingle(Read(address, 4), 0);
+            if (lift == original) result.Timings.Add(new DeathSequenceTiming(address, lift, 0f));
         }
 
         // The Jet board's timer hands off to the damage manager with the authored playback rate.
         private void AddJetBoardDeathTimer(DeathSequenceTimings result, long rider)
         {
-            if (!Fields(rider).TryGetValue("RideEntity_id_3gw4hsto", out int rideOffset)) return;
+            var fields = Fields(rider);
+            if (!fields.TryGetValue("RideEntity_id_3gw4hsto", out int rideOffset)) return;
             var guards = result.OwnerGuards;
-            long handle = Capture(guards, rider + rideOffset);
+            long handle = Capture(guards, ScriptFieldStorage(rider, fields, guards) + rideOffset);
             if (handle == 0) return;
             long jetBoard = Capture(guards, handle + 0x28);
             if (jetBoard == 0) return;
@@ -283,9 +282,10 @@ namespace Crash.Helper.Memory.Runtime
             Capture(guards, component);
             if (Capture(guards, component + 0x18) != actor) return;
             var fields = Fields(component);
+            long storage = ScriptFieldStorage(component, fields, guards);
             foreach (string name in names)
                 if (fields.TryGetValue(name, out int offset))
-                    result.PlaybackTimers.Add(new DeathSequenceTimer(component + offset, minimumPlayback, requiresPlayerDeath));
+                    result.PlaybackTimers.Add(new DeathSequenceTimer(storage + offset, minimumPlayback, requiresPlayerDeath));
         }
 
         private void AddDeathMotionFields(DeathSequenceTimings result, long actor, long component, params string[] names)
@@ -294,8 +294,9 @@ namespace Crash.Helper.Memory.Runtime
             Capture(guards, component);
             if (Capture(guards, component + 0x18) != actor) return;
             var fields = Fields(component);
+            long storage = ScriptFieldStorage(component, fields, guards);
             foreach (string name in names)
-                if (fields.TryGetValue(name, out int offset)) result.MotionFields.Add(component + offset);
+                if (fields.TryGetValue(name, out int offset)) result.MotionFields.Add(storage + offset);
         }
 
         internal void ShortenDeathPlayback(DeathSequenceTimings binding)
@@ -329,11 +330,11 @@ namespace Crash.Helper.Memory.Runtime
         {
             nearEnd = 0;
             long motion = Number(field);
-            if (motion == 0 || Number(motion) != Base + VectorSliderNodeDataVtable) return 0;
+            if (motion == 0 || Number(motion) != Base + Profile.Respawn.VectorNodeVtable) return 0;
             long vector = Number(motion + 0x10);
-            if (vector == 0 || Number(vector) != Base + DynamicObjectVtable || TypeName(vector) != "CVectorSlider") return 0;
+            if (!IsDeathSlider(vector, "CVectorSlider")) return 0;
             long clock = Number(vector + 0x50);
-            if (clock == 0 || Number(clock) != Base + DynamicObjectVtable || TypeName(clock) != "CSlider") return 0;
+            if (!IsDeathSlider(clock, "CSlider")) return 0;
 
             byte[] state = Read(clock + 0x28, 0x24);
             if (BitConverter.ToUInt32(state, 0x14) != 1 || state[0x18] != 0) return 0;
@@ -344,9 +345,15 @@ namespace Crash.Helper.Memory.Runtime
             return elapsed < nearEnd ? clock : 0;
         }
 
+        private bool IsDeathSlider(long address, string type)
+        {
+            int vtable = Profile.Respawn.DynamicObjectVtable;
+            return address != 0 && (vtable == 0 || Number(address) == Base + vtable) && TypeName(address) == type;
+        }
+
         private bool CanShortenPlayback(long timer, DeathSequenceTimer playback)
         {
-            if (timer == 0 || Number(timer) != Base + VscTimerVtable) return false;
+            if (timer == 0 || Number(timer) != Base + Profile.Respawn.TimerVtable) return false;
             byte[] state = Read(timer + 0x48, 12);
             if (state[5] != 1) return false;
             float remaining = BitConverter.ToSingle(state, 8);
@@ -365,7 +372,7 @@ namespace Crash.Helper.Memory.Runtime
             {
                 if (parent == 0 || TypeName(parent) != "CBehaviorState") continue;
                 long machine = Capture(guards, parent + 0x18);
-                if (machine == 0 || Capture(guards, machine) != Base + 0x181ABD8) continue;
+                if (machine == 0 || Capture(guards, machine) != Base + Profile.Respawn.StateMachineVtable) continue;
                 long stateId = Capture(guards, parent + 0x20, 4);
                 long states = Pointer(guards, machine + 0xD0);
                 long count = Capture(guards, machine + 0xD8, 4);
@@ -377,7 +384,7 @@ namespace Crash.Helper.Memory.Runtime
                     if (state == 0 || Number(state + 0x68, 4) != stateId) continue;
                     if (Capture(guards, states + offset) != state || Capture(guards, state + 0x68, 4) != stateId) break;
                     long generator = Capture(guards, state + 0x58);
-                    for (int depth = 0; depth < 4 && generator != 0 && Capture(guards, generator) == Base + 0x181E498; depth++)
+                    for (int depth = 0; depth < 4 && generator != 0 && Capture(guards, generator) == Base + Profile.Respawn.ModifierVtable; depth++)
                         generator = Capture(guards, generator + 0x90);
                     AddDeathGeneratorPlayback(binding, generator, name);
                     break;
@@ -389,7 +396,7 @@ namespace Crash.Helper.Memory.Runtime
         {
             // Looping and user-controlled clips keep their authored playback.
             var guards = binding.SettingGuards;
-            if (generator == 0 || Capture(guards, generator) != Base + 0x181B348 || Capture(guards, generator + 0xBE, 1) != 0) return;
+            if (generator == 0 || Capture(guards, generator) != Base + Profile.Respawn.ClipVtable || Capture(guards, generator + 0xBE, 1) != 0) return;
             long generatorName = Capture(guards, generator + 0x38) & ~1L;
             if (generatorName == 0 || Text(generatorName) != name) return;
             float speed = BitConverter.ToSingle(Read(generator + 0xB0, 4), 0);

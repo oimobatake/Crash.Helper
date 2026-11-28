@@ -1,17 +1,35 @@
 using System;
 using System.Collections.Generic;
+using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Memory.Masks
 {
+    internal sealed class MaskEventProfile
+    {
+        internal readonly int Hook, Allocate, MakeVariant, Invoke, ReleaseVariant, Release, StopTimer;
+        internal readonly int TimerHandleGetter, TimerRetain, TimerRemove, TimerStopWrapper;
+        internal readonly int DeltaFieldOffset, DeltaStorageOffset;
+
+        internal MaskEventProfile(int hook, int allocate, int makeVariant, int invoke, int releaseVariant, int release,
+            int stopTimer = 0, int timerHandleGetter = 0, int timerRetain = 0, int timerRemove = 0, int timerStopWrapper = 0,
+            int deltaFieldOffset = 0x38, int deltaStorageOffset = 0)
+        {
+            Hook = hook; Allocate = allocate; MakeVariant = makeVariant; Invoke = invoke;
+            ReleaseVariant = releaseVariant; Release = release; StopTimer = stopTimer;
+            TimerHandleGetter = timerHandleGetter; TimerRetain = timerRetain;
+            TimerRemove = timerRemove; TimerStopWrapper = timerStopWrapper;
+            DeltaFieldOffset = deltaFieldOffset; DeltaStorageOffset = deltaStorageOffset;
+        }
+    }
+
     // One immutable dispatcher per process. Only its data mailbox changes between events.
     internal static class MaskCommandCode
     {
         internal const int GuardOffset = 0x100, GuardLimit = 72, MessageOffset = 0x800, VariantOffset = 0x820;
         internal static readonly byte[] Original = { 0x48, 0x89, 0x5C, 0x24, 0x18 };
-        internal const int HookOffset = 0x4E3830;
         internal static byte[] Jump(long from, long to) { var result = new List<byte> { 0xE9 }; result.AddRange(BitConverter.GetBytes(checked((int)(to - from - 5)))); return result.ToArray(); }
 
-        internal static byte[] Build(long cave, long data, long module, int thread)
+        internal static byte[] Build(long cave, long data, long module, int thread, MaskEventProfile profile)
         {
             var code = new List<byte>(); var labels = new Dictionary<string, int>(); var branches = new List<Tuple<int, string>>();
             Action<byte[]> emit = bytes => code.AddRange(bytes);
@@ -46,15 +64,27 @@ namespace Crash.Helper.Memory.Masks
             Action<int, int, bool> invoke = (metaOffset, methodOffset, signedDelta) =>
             {
                 rip(new byte[] { 0x48, 0x8B, 0x0D }, data + metaOffset);
-                rip(new byte[] { 0x48, 0x8D, 0x15 }, data + MessageOffset); call(module + 0xDDC490);
+                rip(new byte[] { 0x48, 0x8D, 0x15 }, data + MessageOffset); call(module + profile.Allocate);
                 rip(new byte[] { 0x48, 0x8B, 0x15 }, data + MessageOffset);
                 emit(new byte[] { 0x48, 0x85, 0xD2 }); branch(new byte[] { 0x0F, 0x84 }, "allocationFailed");
-                if (signedDelta) { rip(new byte[] { 0x8B, 0x05 }, data + 40); emit(new byte[] { 0x89, 0x42, 0x38 }); }
-                rip(new byte[] { 0x48, 0x8D, 0x0D }, data + VariantOffset); call(module + 0xCBC2A0);
+                if (signedDelta)
+                {
+                    rip(new byte[] { 0x8B, 0x05 }, data + 40);
+                    if (profile.DeltaStorageOffset == 0)
+                        emit(new byte[] { 0x89, 0x42, (byte)profile.DeltaFieldOffset });
+                    else
+                    {
+                        // Xbox stores authored message fields in a separate buffer.
+                        emit(new byte[] { 0x4C, 0x8B, 0x82 }); emit(BitConverter.GetBytes(profile.DeltaStorageOffset));
+                        emit(new byte[] { 0x4D, 0x85, 0xC0 }); branch(new byte[] { 0x0F, 0x84 }, "missingDeltaStorage");
+                        emit(new byte[] { 0x41, 0x89, 0x80 }); emit(BitConverter.GetBytes(profile.DeltaFieldOffset));
+                    }
+                }
+                rip(new byte[] { 0x48, 0x8D, 0x0D }, data + VariantOffset); call(module + profile.MakeVariant);
                 rip(new byte[] { 0x48, 0x8B, 0x0D }, data + methodOffset); rip(new byte[] { 0x48, 0x8B, 0x15 }, data + 16);
-                emit(new byte[] { 0x41, 0xB8, 1, 0, 0, 0 }); rip(new byte[] { 0x4C, 0x8D, 0x0D }, data + VariantOffset); call(module + 0xC988C0);
-                rip(new byte[] { 0x48, 0x8D, 0x0D }, data + VariantOffset); call(module + 0xC5EF20);
-                rip(new byte[] { 0x48, 0x8B, 0x0D }, data + MessageOffset); call(module + 0xDF0E10);
+                emit(new byte[] { 0x41, 0xB8, 1, 0, 0, 0 }); rip(new byte[] { 0x4C, 0x8D, 0x0D }, data + VariantOffset); call(module + profile.Invoke);
+                rip(new byte[] { 0x48, 0x8D, 0x0D }, data + VariantOffset); call(module + profile.ReleaseVariant);
+                rip(new byte[] { 0x48, 0x8B, 0x0D }, data + MessageOffset); call(module + profile.Release);
             };
             label("run");
             // Assist masks are a respawn floor, not a lower bound for explicit helper commands.
@@ -64,7 +94,10 @@ namespace Crash.Helper.Memory.Masks
             emit(new byte[] { 0x83, 0xF8, 2 }); branch(new byte[] { 0x0F, 0x84 }, "restoreMask");
             emit(new byte[] { 0x85, 0xC0 }); branch(new byte[] { 0x0F, 0x84 }, "collect");
             rip(new byte[] { 0x8B, 0x05 }, data + 80); emit(new byte[] { 0x85, 0xC0 }); branch(new byte[] { 0x0F, 0x84 }, "decrement");
-            rip(new byte[] { 0x48, 0x8B, 0x0D }, data + 88); call(module + 0xCBC740); // Stop the old expiry callback before ending invincibility.
+            // Stop the old expiry callback before ending invincibility.
+            rip(new byte[] { 0x48, 0x8B, 0x0D }, data + 88);
+            if (profile.StopTimer != 0) call(module + profile.StopTimer);
+            else branch(new byte[] { 0xE8 }, "stopTimer");
             invoke(72, 64, false); // End invincibility using the game's own cleanup event.
             label("decrement");
             invoke(32, 24, true); // Signed delta: no damage animation or damage-immunity gate.
@@ -94,14 +127,41 @@ namespace Crash.Helper.Memory.Masks
             restoreMinimum();
             status(data + 4, 1); branch(new byte[] { 0xE9 }, "restore");
             label("changed"); status(data + 4, 2); branch(new byte[] { 0xE9 }, "restore");
+            if (profile.DeltaStorageOffset != 0)
+            {
+                label("missingDeltaStorage");
+                rip(new byte[] { 0x48, 0x8B, 0x0D }, data + MessageOffset); call(module + profile.Release);
+            }
             label("allocationFailed"); restoreMinimum(); status(data + 4, 3);
             label("restore");
             for (int i = 0; i < 6; i++) emit(new byte[] { 0xF3, 0x0F, 0x6F, (byte)(0x44 + i * 8), 0x24, (byte)(0x20 + i * 16) });
             emit(new byte[] { 0x48, 0x81, 0xC4, 0xA8, 0, 0, 0, 0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D });
-            emit(Original); emit(Jump(cave + code.Count, module + HookOffset + 5));
+            emit(Original); emit(Jump(cave + code.Count, module + profile.Hook + Original.Length));
+            if (profile.StopTimer == 0)
+            {
+                label("stopTimer");
+                emit(BuildTimerStop(cave + code.Count, module, profile));
+            }
             var result = code.ToArray();
             foreach (var item in branches) BitConverter.GetBytes(labels[item.Item2] - item.Item1 - 4).CopyTo(result, item.Item1);
             return result;
+        }
+
+        private static byte[] BuildTimerStop(long address, long module, MaskEventProfile profile)
+        {
+            // Xbox inlines the native timer stop. The mask binding guards the missing abort callback at +0x30.
+            var code = new RuntimeCode(address);
+            code.Emit(0x53, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF9);
+            code.Emit(0x80, 0x7F, 0x4D, 0); code.Branch("clearTime", 0x0F, 0x84);
+            code.Emit(0x48, 0x8D, 0x4F, 0x40); code.Call(module + profile.TimerHandleGetter);
+            code.Emit(0x48, 0x8B, 0xD8, 0x48, 0x85, 0xDB); code.Branch("clearActive", 0x0F, 0x84);
+            code.Emit(0x48, 0x8B, 0xCB); code.Call(module + profile.TimerRetain);
+            code.Emit(0x48, 0x8B, 0xCB, 0x48, 0x8B, 0xD7); code.Call(module + profile.TimerRemove);
+            code.Label("clearActive"); code.Emit(0xC6, 0x47, 0x4D, 0);
+            code.Emit(0x48, 0x8B, 0xCB); code.Call(module + profile.Release);
+            code.Label("clearTime"); code.Emit(0xC7, 0x47, 0x50, 0, 0, 0, 0);
+            code.Emit(0x48, 0x83, 0xC4, 0x28, 0x5F, 0x5B, 0xC3);
+            return code.Finish();
         }
     }
 }

@@ -26,16 +26,14 @@ To start the Steam game at a particular level, select a level and click `Launch 
 | Freeze masks | Holds the selected mask count. |
 | Maskform when hit | Becomes invincible automatically when hit. |
 
-Under `Settings` → `CrashHelper`, enable `Legacy Mask Option` to use the previous memory-value controls. 
-
 ### Select and repeat levels
 
 The level list covers all three games. Optional preview images help you identify the selected level. The list selects the game's current level when it changes to a listed level.
 
 | Control | What it does |
 | --- | --- |
-| Level Restart | Loads the selected level on Steam and Xbox PC, including the current level. It is disabled during loading. |
-| Level Lock | keeps the selected level as the destination for subsequent loads. Uncheck it to release the lock. |
+| Level Restart | Loads the selected level. (It is disabled during loading.) |
+| Level Lock | keeps the selected level as the destination for subsequent loads. |
 | Launch Game | starts the Steam game with the selected level as its starting map. |
 | Secret level | Chooses the secret entrance for Air Crash, Snow Go, Road to Ruin, Hang'em High, or Future Frenzy. With `Level Lock` off, changes apply when you use `Level Restart`, or when you use `Launch Game` to start the Steam version. With `Level Lock` on, changes apply immediately. Selecting a level without a choice of entrances clears the checkbox. |
 
@@ -85,20 +83,16 @@ These checkboxes apply changes to the running game immediately.
 
 ### Control fade behavior
 
-In the Practice panel, `Disable fade write` stops the game from updating its fade value. On Steam, position editing and movement remain available during a fade, and with this option enabled, while the current player entity is valid. Writes stop when the player despawns or cannot be resolved. Xbox PC keeps the earlier safety behavior: enabling this option disables position editing and clears position freezes.
+`Disable fade write` stops the game from updating its fade value.
 
-The adjacent `Instant respawn` checkbox shortens standard deaths, supported animal-ride death animations, and bonus-round deaths on the recognized Steam build. It hides checkpoint death fades and shortens the fade-out wait while the game handles the checkpoint transition. The bear's fatal-impact timer can finish before landing. The game still selects the checkpoint and performs the level reset. Bonus failures clear the temporary fruit, crate, and life tallies through the game's own setters and continue through the normal return to the level. Uncheck the option to restore the default timing, or assign a shortcut under `Settings` → `Hotkeys` → `Practice`. Turning off `Helper enabled` clears the checkbox. This option is unavailable on Xbox PC.
+`Instant respawn` checkbox shortens death animations. 
 
 ## Keyboard shortcuts and settings
 
 Open [Settings] -> [Hotkeys] to assign shortcuts. Select a shortcut field and press a key or key combination, then click `Save`. Shortcuts start unassigned; `Reset` clears an individual binding. `Hotkeys enabled` turns all shortcuts on or off at once.
 
-Available actions include lives and masks, level selection and locking, the secret level, player movement and teleporting, camera movement and saved views, camera follow and orbit, orbit angle and zoom, input toggles, and fade control.
-
 Each shortcut field holds one key combination or one controller combination; entering a new one replaces the old one. Click `Add` to give an action another binding, and `Remove` to delete an extra one. Speed and sensitivity values in the Position and Camera groups can be edited directly; `Default` restores a value.
 
 To bind a controller, click a binding box and press a button or hold a combination, then release. Xbox (XInput), DualShock 4 and DualSense controllers are supported, including triggers (`LT/L2`, `RT/R2`) and stick directions (`LeftStickUp` and so on), which count as pressed past about 60% tilt. The game also receives controller presses, so combinations such as `Back+DPadUp` avoid unwanted in-game actions.
-
-Shortcuts require the helper to be enabled and connected to a recognized game build. They work while the game or helper is active and pause while you edit input fields. Mouse camera control requires the game to be active. While `Orbit Camera` is on, the mouse wheel zooms in and out.
 
 Preferences and shortcut bindings are stored in `CrashHelper_Settings.json` beside the executable. This file stores helper settings, not a game save or a saved position/camera snapshot.

@@ -10,8 +10,8 @@ namespace Crash.Helper.Memory.Runtime
     {
         internal long Camera(List<RuntimeGuard> guards)
         {
-            Capture(guards, Base + 0x1A5C6E0); Capture(guards, Base + 0x1A5C6E8);
-            long player = LocalPlayer(guards), system = Pointer(guards, Base + 0x1A890E0); Type(system, "CCameraSystem");
+            Capture(guards, Base + Profile.CurrentLevel[0]); Capture(guards, Base + Profile.CurrentLevel[0] + 8);
+            long player = LocalPlayer(guards), system = Pointer(guards, Base + Profile.CameraSystem); Type(system, "CCameraSystem");
             long cameras = Pointer(guards, system + 0x20), selected = 0, unowned = 0;
             int unownedCount = 0;
             foreach (long instance in List(cameras, guards, 16))

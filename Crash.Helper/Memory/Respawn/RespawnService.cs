@@ -36,7 +36,7 @@ namespace Crash.Helper.Memory.Respawn
                 try
                 {
                     if (version != Volatile.Read(ref generation)) return;
-                    enabled &= process != null && ReferenceEquals(profile, GameMemoryProfile.Steam) && !process.HasExited;
+                    enabled &= process != null && profile?.Respawn != null && !process.HasExited;
                     if (enabled && memory != null && !memory.Process.HasExited && memory.Process.Id == process.Id && worker != null && !worker.IsCompleted) return;
                     if (cancellation != null)
                     {
@@ -70,7 +70,7 @@ namespace Crash.Helper.Memory.Respawn
                     bonusRound = null;
                     memory?.Dispose(); memory = null;
                     if (!enabled || process.HasExited) return;
-                    memory = new RuntimeMemory(process);
+                    memory = new RuntimeMemory(process, profile);
                     try { checkpointFadePatch = new CheckpointFadePatch(memory); }
                     catch
                     {

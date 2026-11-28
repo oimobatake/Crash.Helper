@@ -5,17 +5,19 @@ namespace Crash.Helper.Memory.Respawn
 {
     internal sealed class BonusCountPatch : IDisposable
     {
-        private static readonly byte[] Original = { 0xE8, 0xCF, 0x28, 0x00, 0x00 };
         private readonly RuntimeMemory memory;
         private readonly long hook, data;
-        private readonly byte[] jump;
+        private readonly byte[] jump, original;
         private bool installed;
 
         internal BonusCountPatch(RuntimeMemory memory)
         {
             this.memory = memory;
-            hook = memory.Base + 0xCB56CC;
-            memory.Require(hook, Original);
+            var profile = memory.Profile;
+            var respawn = profile.Respawn;
+            hook = memory.Base + respawn.BonusCountHook;
+            original = CheckpointFadePatch.CallInstruction(respawn.BonusCountHook, respawn.BonusCountSetter);
+            memory.Require(hook, original);
             long cave = memory.Allocate(hook);
             data = cave + 4096;
             jump = RuntimeCode.Jump(hook, cave);
@@ -33,17 +35,23 @@ namespace Crash.Helper.Memory.Respawn
             code.Branch("forward", 0xE9);
 
             code.Label("death");
-            code.Rip(memory.Base + 0x1A69A98, 0x48, 0x8B, 0x05);
+            int[] death = profile.DeathFlag;
+            code.Rip(memory.Base + death[0], 0x48, 0x8B, 0x05);
             code.Emit(0x48, 0x85, 0xC0); code.Branch("forward", 0x0F, 0x84);
-            code.Emit(0x48, 0x8B, 0x40, 0x30, 0x48, 0x85, 0xC0); code.Branch("forward", 0x0F, 0x84);
-            code.Emit(0x80, 0xB8, 0xC0, 0x15, 0, 0, 1); code.Branch("forward", 0x0F, 0x85);
+            for (int i = 1; i < death.Length - 1; i++)
+            {
+                code.Emit(0x48, 0x8B, 0x80); code.Int(death[i]);
+                code.Emit(0x48, 0x85, 0xC0); code.Branch("forward", 0x0F, 0x84);
+            }
+            code.Emit(0x80, 0xB8); code.Int(death[death.Length - 1]); code.Emit(1);
+            code.Branch("forward", 0x0F, 0x85);
             // Set the result for this tally step. The original setter and its callbacks still run.
             code.Emit(0x45, 0x31, 0xC0);
 
             code.Label("forward");
             code.Emit(0x58);
-            code.Rip(memory.Base + 0xCB7FA0, 0xE8);
-            code.Emit(RuntimeCode.Jump(code.Address, hook + Original.Length));
+            code.Rip(memory.Base + respawn.BonusCountSetter, 0xE8);
+            code.Emit(RuntimeCode.Jump(code.Address, hook + original.Length));
             memory.Write(cave, code.Finish());
             memory.Protect(cave);
         }
@@ -58,11 +66,11 @@ namespace Crash.Helper.Memory.Respawn
             memory.WhilePaused(() =>
             {
                 if (!memory.Matches(bonusRound.Guards) || !memory.Matches(binding.Delays.OwnerGuards) || !memory.Matches(binding.Delays.SettingGuards)) return;
-                memory.Require(hook, installed ? jump : Original);
+                memory.Require(hook, installed ? jump : original);
                 memory.Write(data, bytes);
                 if (installed) return;
                 try { memory.WriteCode(hook, jump); installed = true; }
-                catch { memory.WriteCode(hook, Original); throw; }
+                catch { memory.WriteCode(hook, original); throw; }
             });
         }
 
@@ -73,7 +81,7 @@ namespace Crash.Helper.Memory.Respawn
             {
                 memory.Require(hook, jump);
                 memory.Write(data, new byte[8]);
-                memory.WriteCode(hook, Original);
+                memory.WriteCode(hook, original);
                 installed = false;
             });
         }

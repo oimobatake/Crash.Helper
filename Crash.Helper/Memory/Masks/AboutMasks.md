@@ -2,7 +2,7 @@
 
 The UI calls `MaskService`; it never runs native commands on the WinForms thread.
 The old pointer-write behavior remains in `Controls/DataControl.Masks.cs` and is
-selected by `HelperSettings.LegacyMaskOption`. Xbox uses that path automatically.
+selected by `HelperSettings.LegacyMaskOption`. Mask events are available on the recognized Steam and Xbox PC builds.
 
 ## Files
 
@@ -24,13 +24,13 @@ Cancellation reports an already-completed event so a pause cannot replay it.
 
 ## Game events
 
-These names belong to the Steam game's `Scripts.Graph.Crash_AkuAkuManager` type;
+These names belong to the game's `Scripts.Graph.Crash_AkuAkuManager` type;
 product code and UI otherwise use Mask terminology.
 
 | Operation | Engine entry |
 | --- | --- |
 | Collect, including the third mask | `GraphEvent_id_80tnqnrs_Definition` |
-| Decrement | `New_Graph_Event_1_id_ibjgf1k9`, signed integer parameter at `+0x38` = -1 |
+| Decrement | `New_Graph_Event_1_id_ibjgf1k9`, signed integer parameter `Field_id_hu4nt8ir` = -1 |
 | Refresh model/state after decrement | `GraphEvent_id_9becl2sc_Definition` |
 | End invincibility before decrement | `GraphEvent_id_xjwze7ot_Definition` |
 | Ensure the mask model exists | `GraphEvent_id_a9nnfx8i_Definition` |
@@ -39,6 +39,8 @@ product code and UI otherwise use Mask terminology.
 
 Names have the prefix `Crash_AkuAkuManager_c.`. Decrement deliberately avoids the
 natural damage event: damage immunity rejects repeated calls to that event.
+The parameter is inline at `+0x38` on Steam and at offset zero in Xbox PC's
+dynamic field buffer, which the message references at `+0x10`.
 Ending invincibility first stops the manager's
 `_Internal_TimerAction_id_wwl6fvoo_timer` through the engine's timer-stop function
 (`+0xCBC740`). This prevents its old expiry callback from removing another mask.
@@ -70,8 +72,8 @@ without an error log. Signature/type mismatches and unexpected failures still lo
 
 ## Dispatcher lifetime
 
-The verified Steam build is 30,883,840 bytes. The five-byte instruction at
-`module+0x4E3830` is replaced with a near jump while game threads are suspended.
+The five-byte instruction at `module+0x4E3830` on Steam or `module+0x4C8710`
+on Xbox PC is replaced with a near jump while game threads are suspended.
 Native function signatures are checked before installation. No debugger or new
 game thread is used. Only the earliest existing game thread claims commands.
 

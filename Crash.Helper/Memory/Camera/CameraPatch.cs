@@ -28,8 +28,9 @@ namespace Crash.Helper.Memory.Camera
             memory = new CameraProcessMemory(process, moduleBase, moduleSize, profile.CapturePattern);
             try
             {
-                if (ReferenceEquals(profile, CameraMemoryProfile.Steam) && moduleSize == GameMemoryProfile.Steam.ModuleSize)
-                    owned = new CameraFramePatch(new Runtime.RuntimeMemory(process));
+                var gameProfile = GameMemoryProfile.FromModuleSize(moduleSize);
+                if (profile.Frame != null && ReferenceEquals(gameProfile?.Camera, profile))
+                    owned = new CameraFramePatch(new Runtime.RuntimeMemory(process, gameProfile));
             }
             catch { memory.Dispose(); throw; }
             positionCode = moduleBase + profile.PositionCodeOffset;

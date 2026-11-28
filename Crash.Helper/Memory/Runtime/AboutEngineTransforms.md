@@ -1,4 +1,4 @@
-﻿# Engine transforms (Steam)
+﻿# Engine transforms
 
 `RuntimeMemory` resolves the local `CPlayer` through `CPlayerManager`, then follows its current hero handle. It selects an initialized, zone-loaded, enabled `CCameraSystemInstance` owned by that player. Some single-player levels leave the owner handle empty; an unowned instance is accepted only when exactly one eligible unowned camera exists. Foreign owners and ambiguous instances are rejected. Camera reads do not install a hook or scan for a recently copied model.
 
@@ -35,7 +35,7 @@ A return requested while paused takes effect on resuming. Each return has a mono
 
 Position TP exposes native completion IDs. The optional camera reset runs only after a successful teleport with both camera Control groups off. Active Control, Follow and Orbit settings remain unchanged by Position TP. Teleport completion is cancelled on loading, actor/driver replacement, a superseding edit or shutdown. Holding Position TP repeats the teleport and coalesces the camera reset. Unchanged frozen coordinates use the store filter alone and do not dispatch redundant teleports that would interrupt vertical motion. The Settings option defaults on and is independent of shortcut assignment.
 
-Both transforms use engine units. Follow Scale is removed. XYZ speeds default to 30 and the Follow vertical deadzone to 60; prior unmodified defaults upgrade while customized values remain intact. Xbox applies fixed unit compensation at the service boundary so its existing coordinate path retains the same behavior. The camera retains its Control XYZ and Control YawPitch interface.
+Both transforms use engine units on Steam and Xbox PC. Follow Scale is removed. XYZ speeds default to 30 and the Follow vertical deadzone to 60; prior unmodified defaults upgrade while customized values remain intact. The camera retains its Control XYZ and Control YawPitch interface.
 
 ## Inspected entry points
 
@@ -53,7 +53,7 @@ Both transforms use engine units. Follow Scale is removed. XYZ speeds default to
 
 Native code signatures and the recognized module size are required before installing either patch. No debugger or remote thread is used. Releasing an axis synchronizes the game actor and its physics position before allowing native stores on that axis again. Turning off all position freezes restores the entity and physics position stores. The position dispatcher detaches while idle for actors that can be read directly. Attached actors still use it to sample their world transform. The mask dispatcher detaches after each completed or cancelled event. Process instruction writes share the protection and cache-flush logic in `ProcessNative`. Published code pages are reused and stay allocated until game exit so an in-flight epilogue remains valid. Shutdown restores the original instructions for all owned patches.
 
-Xbox PC retains its existing position and camera path, including the conservative fade restrictions. These Steam offsets must not be applied to that build.
+Each build uses the addresses in its own memory profile. Xbox PC passes the camera model in RSI at the final commit and Steam uses R15.
 
 ## Validation
 

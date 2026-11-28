@@ -12,7 +12,7 @@ namespace Crash.Helper.Controls
         private readonly MaskService maskEvents = new MaskService();
         private readonly System.Windows.Forms.Timer maskStatusTimer = new System.Windows.Forms.Timer { Interval = 16 };
         private bool legacyMaskOption, maskModeChanging;
-        private bool UseLegacyMasks => legacyMaskOption || memory?.Profile?.Name != "Steam";
+        private bool UseLegacyMasks => legacyMaskOption || memory?.Profile?.MaskEvents == null;
 
         internal void InitializeMaskOptions(bool legacy)
         {

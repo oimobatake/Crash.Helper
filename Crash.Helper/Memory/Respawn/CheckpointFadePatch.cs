@@ -4,38 +4,79 @@ using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Memory.Respawn
 {
+    internal sealed class RespawnMemoryProfile
+    {
+        internal int RespawnSetup { get; private set; }
+        internal int ScreenFade { get; private set; }
+        internal int ScriptPositionSetter { get; private set; }
+        internal int ScriptPositionSetterBody { get; private set; }
+        internal int[] Sites { get; private set; }
+        internal byte[] PositionStore { get; private set; }
+        internal byte[] PositionCall { get; private set; }
+        internal bool FadeOwnerInRsi { get; private set; }
+        internal int EntityManager { get; private set; }
+        internal int BonusCountHook { get; private set; }
+        internal int BonusCountSetter { get; private set; }
+        internal int BonusDelayAction { get; private set; }
+        internal int TimerVtable { get; private set; }
+        internal int VectorNodeVtable { get; private set; }
+        internal int DynamicObjectVtable { get; private set; }
+        internal int StateMachineVtable { get; private set; }
+        internal int ModifierVtable { get; private set; }
+        internal int ClipVtable { get; private set; }
+
+        internal static readonly RespawnMemoryProfile Steam = new RespawnMemoryProfile
+        {
+            RespawnSetup = 0x56B060, ScreenFade = 0x168560, ScriptPositionSetter = 0x45B490,
+            Sites = new[] { 0x499F58, 0x53175C, 0x11D90E, 0xCBA1BD },
+            PositionStore = new byte[] { 0xF3, 0x0F, 0x11, 0x64, 0x24, 0x28 },
+            PositionCall = new byte[] { 0xFF, 0x54, 0x24, 0x38 },
+            EntityManager = 0x1A74BF8, BonusCountHook = 0xCB56CC, BonusCountSetter = 0xCB7FA0, BonusDelayAction = 0xFAF80,
+            TimerVtable = 0x17610B8, VectorNodeVtable = 0x15B0600, DynamicObjectVtable = 0x17B79F0,
+            StateMachineVtable = 0x181ABD8, ModifierVtable = 0x181E498, ClipVtable = 0x181B348
+        };
+        internal static readonly RespawnMemoryProfile Xbox = new RespawnMemoryProfile
+        {
+            RespawnSetup = 0x55BD50, ScreenFade = 0x15A7D0, ScriptPositionSetter = 0xBDB570, ScriptPositionSetterBody = 0xBDB3D0,
+            Sites = new[] { 0x47552E, 0x51F846, 0x10C639, 0xC91E8B },
+            PositionStore = new byte[] { 0xF2, 0x0F, 0x11, 0x4C, 0x24, 0x20 },
+            PositionCall = new byte[] { 0xFF, 0xD0 }, FadeOwnerInRsi = true,
+            EntityManager = 0x1A9CC28, BonusCountHook = 0xC8CD6C, BonusCountSetter = 0xC8F670, BonusDelayAction = 0xEB970,
+            TimerVtable = 0x1784370, VectorNodeVtable = 0x15C48D8,
+            StateMachineVtable = 0x1845928, ModifierVtable = 0x1849218, ClipVtable = 0x1846098
+        };
+    }
+
     internal sealed class CheckpointFadePatch : IDisposable
     {
-        private const int NativeRespawnSetup = 0x56B060;
-        private const int NativeScreenFade = 0x168560;
-        private const int NativeScriptPositionSetter = 0x45B490;
-        private static readonly byte[] NativePositionSetterCall = { 0xFF, 0x54, 0x24, 0x38 };
         private const float ShortFadeOutSeconds = 0.05f;
-        private static readonly int[] Sites = { 0x499F58, 0x53175C, 0x11D90E, 0xCBA1BD };
-        private static readonly byte[][] Original =
-        {
-            new byte[] { 0xE8, 0x03, 0x11, 0x0D, 0x00 },
-            new byte[] { 0xE8, 0xFF, 0x6D, 0xC3, 0xFF },
-            new byte[] { 0x89, 0x41, 0x70, 0x89, 0x41, 0x74 },
-            new byte[] { 0xF3, 0x0F, 0x11, 0x64, 0x24, 0x28 }
-        };
         private readonly RuntimeMemory memory;
+        private readonly RespawnMemoryProfile profile;
+        private readonly byte[][] original, replacement;
         private readonly long state;
         private const int DeathPositionOffset = 32;
         private const int DeathPositionWritersOffset = 32;
         private const int DeathPositionWriterCount = 8;
         private const int DeathPositionBytes = DeathPositionWritersOffset + DeathPositionWriterCount * 8;
-        private readonly byte[][] replacement = new byte[Sites.Length][];
         private bool installed;
 
         internal CheckpointFadePatch(RuntimeMemory memory)
         {
             this.memory = memory;
+            profile = memory.Profile.Respawn;
+            original = new[]
+            {
+                CallInstruction(profile.Sites[0], profile.RespawnSetup),
+                CallInstruction(profile.Sites[1], profile.ScreenFade),
+                new byte[] { 0x89, 0x41, 0x70, 0x89, 0x41, 0x74 },
+                profile.PositionStore
+            };
+            replacement = new byte[profile.Sites.Length][];
             RequireOriginal();
-            long cave = memory.Allocate(memory.Base + Sites[0]);
+            long cave = memory.Allocate(memory.Base + profile.Sites[0]);
             state = cave + 4096;
             long phase = state + 4, owner = state + 8;
-            long scene = memory.Base + 0x1A5C6E8;
+            long scene = memory.Base + memory.Profile.CurrentLevel[0] + 8;
 
             var code = new RuntimeCode(cave);
             replacement[0] = Redirect(0, code.Address, call: true);
@@ -43,7 +84,7 @@ namespace Crash.Helper.Memory.Respawn
             code.Branch("setup", 0x0F, 0x85);
             code.Emit(0x48, 0x83, 0xEC, 0x38);
             code.Emit(0x48, 0x89, 0x4C, 0x24, 0x20);
-            code.Rip(memory.Base + NativeRespawnSetup, 0xE8);
+            code.Rip(memory.Base + profile.RespawnSetup, 0xE8);
             code.Emit(0x48, 0x8B, 0x4C, 0x24, 0x20);
             code.Emit(0x48, 0x83, 0xC4, 0x38);
             code.Emit(0x83, 0x79, 0x38, 0x01); // Accepted by native setup.
@@ -73,22 +114,22 @@ namespace Crash.Helper.Memory.Respawn
             code.Label("setupDone");
             code.Emit(0xC3);
             code.Label("setup");
-            code.Rip(memory.Base + NativeRespawnSetup, 0xE9);
+            code.Rip(memory.Base + profile.RespawnSetup, 0xE9);
 
             replacement[1] = Redirect(1, code.Address, call: true);
-            code.Rip(owner, 0x48, 0x3B, 0x3D); // RDI owns the native fade-in request.
+            code.Rip(owner, 0x48, 0x3B, profile.FadeOwnerInRsi ? (byte)0x35 : (byte)0x3D);
             code.Branch("fadeIn", 0x0F, 0x85);
             code.RipImmediate(phase, 1, 0x81, 0x3D);
             code.Branch("fadeIn", 0x0F, 0x85);
             code.RipImmediate(phase, 2, 0xC7, 0x05);
             code.Label("fadeIn");
-            code.Rip(memory.Base + NativeScreenFade, 0xE9);
+            code.Rip(memory.Base + profile.ScreenFade, 0xE9);
 
             replacement[2] = Redirect(2, code.Address, call: false);
             code.Emit(0x9C, 0x41, 0x52); // Preserve flags and R10 around the color write.
             code.RipImmediate(phase, 0, 0x81, 0x3D);
             code.Branch("draw", 0x0F, 0x84);
-            code.Rip(memory.Base + 0x1A8FEB8, 0x4C, 0x8B, 0x15); // CGuiManager.
+            code.Rip(memory.Base + memory.Profile.Loading[0], 0x4C, 0x8B, 0x15); // CGuiManager.
             code.Emit(0x4D, 0x85, 0xD2);
             code.Branch("draw", 0x0F, 0x84);
             code.Emit(0x4D, 0x3B, 0x82); code.Int(0xA8); // Only its main screen fade can be masked.
@@ -112,8 +153,8 @@ namespace Crash.Helper.Memory.Respawn
             code.Label("draw");
             code.Emit(0x41, 0x5A, 0x9D);
             long drawOriginal = code.Address;
-            code.Emit(Original[2]);
-            code.Rip(memory.Base + Sites[2] + Original[2].Length, 0xE9);
+            code.Emit(original[2]);
+            code.Rip(memory.Base + profile.Sites[2] + original[2].Length, 0xE9);
 
             replacement[3] = Redirect(3, code.Address, call: false);
             EmitDeathPositionProtection(code, scene);
@@ -124,12 +165,12 @@ namespace Crash.Helper.Memory.Respawn
             {
                 RequireOriginal();
                 memory.Write(state, BitConverter.GetBytes(1));
-                long drawSite = memory.Base + Sites[2];
+                long drawSite = memory.Base + profile.Sites[2];
                 ProcessNative.RelocateThreads(memory.Process, rip => rip == drawSite + 3 ? drawOriginal + 3 : rip);
                 try
                 {
-                    for (int i = Sites.Length - 1; i >= 0; i--)
-                        memory.WriteCode(memory.Base + Sites[i], replacement[i]);
+                    for (int i = profile.Sites.Length - 1; i >= 0; i--)
+                        memory.WriteCode(memory.Base + profile.Sites[i], replacement[i]);
                     installed = true;
                 }
                 catch
@@ -143,18 +184,34 @@ namespace Crash.Helper.Memory.Respawn
 
         private long DeathPositionWriter(int index) => state + DeathPositionOffset + DeathPositionWritersOffset + index * 8;
 
+        internal static byte[] CallInstruction(int site, int target)
+        {
+            var original = new RuntimeCode(site);
+            original.Rip(target, 0xE8);
+            return original.Finish();
+        }
+
         private void EmitDeathPositionProtection(RuntimeCode code, long scene)
         {
             long binding = state + DeathPositionOffset;
-            long nativeSet = memory.Base + Sites[3] + Original[3].Length;
+            long nativeSet = memory.Base + profile.Sites[3] + original[3].Length;
             // Remember position accessors used before the teleport so only those scripts
             // can be prevented from undoing it. New respawn scripts retain their writes.
             code.Emit(0x9C, 0x50, 0x41, 0x52);
             code.Rip(binding, 0x48, 0x3B, 0x0D); // RCX is the actor.
             code.Branch("setPosition", 0x0F, 0x85);
-            code.Rip(memory.Base + NativeScriptPositionSetter, 0x48, 0x8D, 0x05);
-            code.Emit(0x48, 0x39, 0x44, 0x24, 0x50); // The indirect call's original [RSP + 0x38].
+            bool setterInRax = profile.ScriptPositionSetterBody != 0;
+            byte setterSlot = setterInRax ? (byte)0x08 : (byte)0x50;
+            code.Rip(memory.Base + profile.ScriptPositionSetter, 0x48, 0x8D, 0x05);
+            code.Emit(0x48, 0x39, 0x44, 0x24, setterSlot);
+            if (setterInRax)
+            {
+                code.Branch("setterMatched", 0x0F, 0x84);
+                code.Rip(memory.Base + profile.ScriptPositionSetterBody, 0x48, 0x8D, 0x05);
+                code.Emit(0x48, 0x39, 0x44, 0x24, setterSlot);
+            }
             code.Branch("setPosition", 0x0F, 0x85);
+            if (setterInRax) code.Label("setterMatched");
             code.Rip(scene, 0x4C, 0x8B, 0x15);
             code.Rip(binding + 16, 0x4C, 0x3B, 0x15);
             code.Branch("setPosition", 0x0F, 0x85);
@@ -192,10 +249,10 @@ namespace Crash.Helper.Memory.Respawn
             code.Emit(0x83, 0xF8, 0x05);
             code.Branch("setPosition", 0x0F, 0x82); // Phases 5 and 6 follow the teleport.
             code.Emit(0x41, 0x5A, 0x58, 0x9D);
-            code.Rip(nativeSet + NativePositionSetterCall.Length, 0xE9);
+            code.Rip(nativeSet + profile.PositionCall.Length, 0xE9);
             code.Label("setPosition");
             code.Emit(0x41, 0x5A, 0x58, 0x9D);
-            code.Emit(Original[3]);
+            code.Emit(original[3]);
             code.Rip(nativeSet, 0xE9);
         }
 
@@ -208,7 +265,7 @@ namespace Crash.Helper.Memory.Respawn
                 {
                     BitConverter.GetBytes(binding.Actor).CopyTo(data, 0);
                     BitConverter.GetBytes(binding.CheckpointRespawnComponent).CopyTo(data, 8);
-                    memory.Read(memory.Base + 0x1A5C6E8, 16).CopyTo(data, 16);
+                    memory.Read(memory.Base + memory.Profile.CurrentLevel[0] + 8, 16).CopyTo(data, 16);
                 }
                 long address = state + DeathPositionOffset;
                 // A change to another component on the same actor must retain the current writers.
@@ -219,27 +276,27 @@ namespace Crash.Helper.Memory.Respawn
 
         private byte[] Redirect(int index, long target, bool call)
         {
-            byte[] bytes = RuntimeCode.Jump(memory.Base + Sites[index], target, Original[index].Length);
+            byte[] bytes = RuntimeCode.Jump(memory.Base + profile.Sites[index], target, original[index].Length);
             if (call) bytes[0] = 0xE8;
             return bytes;
         }
 
         private void RequireOriginal()
         {
-            for (int i = 0; i < Sites.Length; i++)
-                memory.Require(memory.Base + Sites[i], Original[i]);
-            memory.Require(memory.Base + Sites[3] + Original[3].Length, NativePositionSetterCall);
+            for (int i = 0; i < profile.Sites.Length; i++)
+                memory.Require(memory.Base + profile.Sites[i], original[i]);
+            memory.Require(memory.Base + profile.Sites[3] + original[3].Length, profile.PositionCall);
         }
 
         private void Restore(int index, bool validate)
         {
-            long address = memory.Base + Sites[index];
+            long address = memory.Base + profile.Sites[index];
             if (validate)
             {
-                if (memory.Read(address, Original[index].Length).SequenceEqual(Original[index])) return;
+                if (memory.Read(address, original[index].Length).SequenceEqual(original[index])) return;
                 memory.Require(address, replacement[index]);
             }
-            memory.WriteCode(address, Original[index]);
+            memory.WriteCode(address, original[index]);
         }
 
         private void RestoreSites(bool validate)

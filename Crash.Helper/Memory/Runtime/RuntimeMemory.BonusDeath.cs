@@ -17,13 +17,12 @@ namespace Crash.Helper.Memory.Runtime
 
         internal bool LocalPlayerDied()
         {
-            long state = Number(Number(Base + 0x1A69A98) + 0x30);
-            return state != 0 && Number(state + 0x15C0, 1) == 1;
+            return CapturePlayerDeathFlag(new List<RuntimeGuard>(), allowMissing: true) == 1;
         }
 
         internal BonusFailureTiming FindBonusFailureTiming()
         {
-            long manager = Number(Base + 0x1A74BF8);
+            long manager = Number(Base + Profile.Respawn.EntityManager);
             if (manager == 0) return null;
             Type(manager, "CEntityManager");
             long callbacks = Number(manager + 0x18);
@@ -54,9 +53,8 @@ namespace Crash.Helper.Memory.Runtime
 
             var result = new BonusFailureTiming();
             var ownerGuards = result.Delays.OwnerGuards;
-            Capture(ownerGuards, Base + 0x1A5C6E0);
-            Capture(ownerGuards, Base + 0x1A5C6E8);
-            Capture(ownerGuards, Base + 0x1A5C6F0);
+            long scene = Base + Profile.CurrentLevel[0];
+            Capture(ownerGuards, scene); Capture(ownerGuards, scene + 8); Capture(ownerGuards, scene + 16);
             if (Capture(ownerGuards, script + 0x18) != entity) return null;
 
             var settingGuards = result.Delays.SettingGuards;
@@ -64,17 +62,19 @@ namespace Crash.Helper.Memory.Runtime
             long data = Pointer(settingGuards, script + 0x10);
             Type(data, BonusManagerType + "Data");
             Capture(settingGuards, data);
-            if (Fields(data).TryGetValue(BonusRollbackInterval, out int intervalOffset) &&
-                Number(data + intervalOffset, 4) == BitConverter.ToUInt32(BitConverter.GetBytes(0.025f), 0))
-                result.Delays.Timings.Add(new DeathSequenceTiming(data + intervalOffset, 0.025f, 0f));
+            var fields = Fields(data);
+            long storage = ScriptFieldStorage(data, fields, settingGuards);
+            if (fields.TryGetValue(BonusRollbackInterval, out int intervalOffset) &&
+                Number(storage + intervalOffset, 4) == BitConverter.ToUInt32(BitConverter.GetBytes(0.025f), 0))
+                result.Delays.Timings.Add(new DeathSequenceTiming(storage + intervalOffset, 0.025f, 0f));
 
             long graph = Pointer(settingGuards, script + 0x38);
             Type(graph, "igVscMetaObject");
-            FindBonusFailureNodes(graph, data, result);
+            FindBonusFailureNodes(graph, storage, result);
             return result.Delays.Timings.Count == 0 || !Matches(ownerGuards) || !Matches(settingGuards) ? null : result;
         }
 
-        private void FindBonusFailureNodes(long graph, long data, BonusFailureTiming result)
+        private void FindBonusFailureNodes(long graph, long storage, BonusFailureTiming result)
         {
             var guards = result.Delays.SettingGuards;
             var pending = new Queue<long>();
@@ -103,7 +103,7 @@ namespace Crash.Helper.Memory.Runtime
                         TypeName(delay) == "igVscIndirectFloatFieldAccessor" && Text(Number(Number(delay + 0x18) + 0x30)) == BonusRollbackInterval)
                     {
                         string name = Text(Number(method + 8));
-                        if (IsBonusCounter(count, data, name, guards) && foundCounters.Add(name))
+                        if (IsBonusCounter(count, storage, name, guards) && foundCounters.Add(name))
                         {
                             Capture(guards, address);
                             Capture(guards, address + 0x10);
@@ -140,7 +140,7 @@ namespace Crash.Helper.Memory.Runtime
             }
         }
 
-        private bool IsBonusCounter(long accessor, long data, string callback, List<RuntimeGuard> guards)
+        private bool IsBonusCounter(long accessor, long storage, string callback, List<RuntimeGuard> guards)
         {
             string expected;
             switch (callback)
@@ -156,10 +156,10 @@ namespace Crash.Helper.Memory.Runtime
             long field = Number(fieldAccessor + 0x18);
             long offset = field == 0 ? 0 : Number(field + 0x18, 4);
             if (offset < 0x20 || offset > 0x400) return false;
-            long handle = Number(data + offset);
+            long handle = Number(storage + offset);
             if (handle == 0 || Text(Number(handle + 8)) != expected) return false;
             return Capture(guards, accessor + 0x18) == fieldAccessor && Capture(guards, fieldAccessor + 0x18) == field &&
-                Capture(guards, data + offset) == handle;
+                Capture(guards, storage + offset) == handle;
         }
 
         private bool TryBonusDelay(long address, out long delay, out long method)
@@ -167,7 +167,7 @@ namespace Crash.Helper.Memory.Runtime
             delay = method = 0;
             if (address == 0 || TypeName(address) != "igVscCppActionNode" || Number(address + 0x10, 4) != 4) return false;
             long action = Number(address + 0x38);
-            if (action == 0 || Number(action + 0x18) != Base + 0xFAF80) return false;
+            if (action == 0 || Number(action + 0x18) != Base + Profile.Respawn.BonusDelayAction) return false;
             long arguments = Number(address + 0x20), callback = Number(arguments + 24);
             delay = Number(arguments + 8);
             if (delay == 0 || callback == 0 || TypeName(callback) != "igVscConstObjectAccessor") return false;

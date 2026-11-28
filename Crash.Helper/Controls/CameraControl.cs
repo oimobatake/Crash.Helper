@@ -538,7 +538,7 @@ namespace Crash.Helper.Controls
                 for (int i = 0; i < directions.Length; i++)
                     if (i < 3 ? freezeXYZ.Checked && !orbitCamera.Checked : freezeYawPitch.Checked)
                         directions[i] = Math.Sign((inputEnabled ? heldDirections[i] : 0) + (buttonHeld[i, 1] ? 1 : 0) - (buttonHeld[i, 0] ? 1 : 0));
-            bool legacyUnits = ReferenceEquals(profile, CameraMemoryProfile.Xbox);
+            bool legacyUnits = profile != null && profile.Frame == null;
             service.SetFollow(FollowActive ? PlayerPosition : null, legacyUnits ? 1f / 0.0254f : 1f,
                 legacyUnits ? followDeadzone * 0.0254f : followDeadzone, followSpeed);
             service.SetOrbit(OrbitActive);

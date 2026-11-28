@@ -37,7 +37,7 @@ namespace Crash.Helper.Memory.Position
         private long releaseCommand;
         internal long BindingVersion { get { lock (sync) return bindingVersion; } }
         internal bool CanWrite { get { lock (sync) return !UsesEngine || (engineBinding != null && engineBinding.Writable); } }
-        private bool UsesEngine => ReferenceEquals(profile, GameMemoryProfile.Steam);
+        private bool UsesEngine => profile?.PositionStores != null;
 
         private void ReleaseEngine()
         {
@@ -249,7 +249,7 @@ namespace Crash.Helper.Memory.Position
         {
             if (engineMemory == null)
             {
-                engineMemory = new RuntimeMemory(process);
+                engineMemory = new RuntimeMemory(process, profile);
                 try { enginePatch = new PositionCommandPatch(engineMemory); }
                 catch { engineMemory.Dispose(); engineMemory = null; throw; }
             }
