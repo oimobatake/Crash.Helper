@@ -50,7 +50,6 @@ namespace Crash.Helper
             }
             this.memory = memory ?? throw new ArgumentNullException(nameof(memory));
             dataControl = new DataControl(memory);
-            dataControl.ApplyInitialMaskOption(settings.LegacyMaskOption);
             levelRestart = new LevelRestart(memory);
             levelSelector = new LevelSelectorControl(dataControl)
             {
@@ -85,12 +84,10 @@ namespace Crash.Helper
             Deactivate += (s, e) => cameraControl.EndEditing();
             processControl = new ProcessControl(memory, this);
             settingsButton = new Button { Text = "Settings", AutoSize = true, UseVisualStyleBackColor = true };
-            settingsButton.Click += async (s, e) =>
+            settingsButton.Click += (s, e) =>
             {
                 using (var window = new SettingsForm(settings, hotkeyManager, memory, () => dataControl.Enabled, processControl.HelperEnabled)) window.ShowDialog(this);
                 levelSelector.SetLevelImageVisible(settings.LevelImageEnabled);
-                try { await dataControl.SetLegacyMaskOptionAsync(settings.LegacyMaskOption); }
-                catch (Exception ex) { HelperLog.Error("Switch mask mode", ex); MessageBox.Show(this, "Could not switch mask mode: " + ex.Message, "Settings", MessageBoxButtons.OK, MessageBoxIcon.Error); }
                 hotkeyManager.SetEditing(false);
             };
             advancedButton = new Button

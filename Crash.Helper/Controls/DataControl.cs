@@ -45,7 +45,7 @@ namespace Crash.Helper.Controls
             //memory.Restart.OnValueChange += OnRestartChange;
 
             InitializeComponent();
-            InitializeMaskOptions(false);
+            InitializeMasks();
             InitializeSecretLevel();
             levelLockCheckbox.CheckedChanged += OnLevelLockCheckedChanged;
             damageMaskformCheckbox.Enabled = false;
@@ -54,7 +54,7 @@ namespace Crash.Helper.Controls
         public DataControl()
         {
             InitializeComponent();
-            InitializeMaskOptions(false);
+            InitializeMasks();
             InitializeSecretLevel();
             levelLockCheckbox.CheckedChanged += OnLevelLockCheckedChanged;
             damageMaskformCheckbox.Enabled = false;
@@ -259,12 +259,7 @@ namespace Crash.Helper.Controls
             freezeMasksCheckbox.Checked = false;
             damageMaskformCheckbox.Checked = false;
             ClearLevelLockForExitedGame();
-            if (!secretLevelCheckbox.Enabled && secretLevelCheckbox.Checked)
-            {
-                refreshingSecretCheckbox = true;
-                try { secretLevelCheckbox.Checked = false; }
-                finally { refreshingSecretCheckbox = false; }
-            }
+            UpdateSecretLevel();
         }
 
         private void dataBox_EnabledChanged(object sender, EventArgs e)
@@ -294,17 +289,7 @@ namespace Crash.Helper.Controls
                     livesLabel.ForeColor = Color.DodgerBlue;
                     StartLivesFreeze();
                 }
-                if (freezeMasksCheckbox.Checked)
-                {
-                    // 再フック時は直前の保持値を再適用する
-                    FreezeMasks();
-                    damageMaskformCheckbox.Enabled = true;
-                    StartMasksFreeze();
-                }
-                else
-                {
-                    damageMaskformCheckbox.Enabled = false;
-                }
+                damageMaskformCheckbox.Enabled = freezeMasksCheckbox.Checked;
                 if (freezeMapEnabled && !string.IsNullOrEmpty(storedMap))
                 {
                     SetMapLock(storedMap, GetLevelDisplayName(storedMap));
@@ -323,7 +308,6 @@ namespace Crash.Helper.Controls
             else
             {
                 StopLivesFreeze();
-                StopMasksFreeze();
                 StopMapFreeze();
                 StopRestart();
             }
@@ -344,7 +328,6 @@ namespace Crash.Helper.Controls
         {
             updateSuspended = true;
             StopLivesFreeze();
-            StopMasksFreeze();
             maskStatusTimer.Dispose();
             maskEvents.Dispose();
             _ = ShutdownLevelLockAsync();
@@ -361,9 +344,8 @@ namespace Crash.Helper.Controls
             secretLevelTimer.Stop();
             maskStatusTimer.Stop();
             var lives = livesFreezeTimer; livesFreezeTimer = null;
-            var masks = masksFreezeTimer; masksFreezeTimer = null;
             var restart = restartTimer; restartTimer = null;
-            await Task.WhenAll(DrainTimerAsync(lives), DrainTimerAsync(masks), DrainTimerAsync(restart), levelLock.SetAsync(null, null), maskEvents.StopAsync());
+            await Task.WhenAll(DrainTimerAsync(lives), DrainTimerAsync(restart), levelLock.SetAsync(null, null), maskEvents.StopAsync());
         }
 
         private static Task DrainTimerAsync(System.Threading.Timer timer)

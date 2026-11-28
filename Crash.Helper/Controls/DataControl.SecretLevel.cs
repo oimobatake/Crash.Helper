@@ -149,11 +149,12 @@ namespace Crash.Helper.Controls
             int defaultValue = SecretLevelRules.GetValue(level, false);
             int secretValue = SecretLevelRules.GetValue(level, true);
             bool canChoose = defaultValue != secretValue;
+            bool fixedSecret = !canChoose && defaultValue != 0;
             if (!canChoose) secretLevelSelected = false;
             bool available = active || preparing || canRestartWithSelection;
             secretLevelCheckbox.Enabled = pendingSecretLevel == null && available && canChoose;
             refreshingSecretCheckbox = true;
-            try { secretLevelCheckbox.Checked = available && secretLevelSelected; }
+            try { secretLevelCheckbox.Checked = fixedSecret || (available && secretLevelSelected); }
             finally { refreshingSecretCheckbox = false; }
 
             if (active || pendingSecretLevel != null) secretLevelTimer.Start();

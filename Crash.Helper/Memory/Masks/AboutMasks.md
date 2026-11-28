@@ -1,8 +1,7 @@
 # Mask events
 
-The UI calls `MaskService`; it never runs native commands on the WinForms thread.
-The old pointer-write behavior remains in `Controls/DataControl.Masks.cs` and is
-selected by `HelperSettings.LegacyMaskOption`. Mask events are available on the recognized Steam and Xbox PC builds.
+The UI calls `MaskService`, which runs native commands off the WinForms thread.
+Mask events are available on the recognized Steam and Xbox PC builds.
 
 ## Files
 

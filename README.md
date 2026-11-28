@@ -35,7 +35,7 @@ The level list covers all three games. Optional preview images help you identify
 | Level Restart | Loads the selected level. (It is disabled during loading.) |
 | Level Lock | keeps the selected level as the destination for subsequent loads. |
 | Launch Game | starts the Steam game with the selected level as its starting map. |
-| Secret level | Chooses the secret entrance for Air Crash, Snow Go, Road to Ruin, Hang'em High, or Future Frenzy. With `Level Lock` off, changes apply when you use `Level Restart`, or when you use `Launch Game` to start the Steam version. With `Level Lock` on, changes apply immediately. Selecting a level without a choice of entrances clears the checkbox. |
+| Secret level | Chooses the secret entrance. |
 
 While `Level Lock` is checked, changing the selection updates the locked destination. The check clears when the game exits.
 
