@@ -51,6 +51,15 @@ namespace Crash.Helper
             pathRow.Controls.Add(path);
             pathRow.Controls.Add(browse);
             layout.Controls.Add(pathRow);
+            layout.Controls.Add(new Label { Text = "Launch Game Version", AutoSize = true });
+            var launchVersion = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
+            launchVersion.Items.AddRange(new[] { "Steam", "Xbox (PC)" });
+            launchVersion.SelectedIndex = draft.LaunchGameVersion == GameLaunchVersion.XboxPc ? 1 : 0;
+            launchVersion.SelectedIndexChanged += (s, e) => draft.LaunchGameVersion = launchVersion.SelectedIndex == 1
+                ? GameLaunchVersion.XboxPc : GameLaunchVersion.Steam;
+            launchVersion.Enter += (s, e) => manager.SetEditing(true);
+            launchVersion.Leave += (s, e) => manager.SetEditing(false);
+            layout.Controls.Add(launchVersion);
             layout.Controls.Add(new Label { Text = "Startup level", AutoSize = true });
             var startupLevel = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
             startupLevel.Items.AddRange(LevelSelectorControl.GetOrderedLevels());

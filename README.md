@@ -12,8 +12,6 @@ Use it to practice difficult sections, explore levels, or set up camera angles.
 4. Open `Settings` to assign keyboard and controller shortcuts, change the Steam application path, choose a startup level, or edit game flags.
 5. Turn on `Advanced Controls` to show the Position and Camera panels.
 
-To start the Steam game at a particular level, select a level and click `Launch Game` before starting the game. If Steam is installed in a different location, choose "steam.exe" under [Settings] -> [CrashHelper] -> "Steam application".
-
 ## What you can do
 
 ### Adjust lives and masks
@@ -34,7 +32,7 @@ The level list covers all three games. Optional preview images help you identify
 | --- | --- |
 | Level Restart | Loads the selected level. (It is disabled during loading.) |
 | Level Lock | keeps the selected level as the destination for subsequent loads. |
-| Launch Game | starts the Steam game with the selected level as its starting map. |
+| Launch Game | Starts the version selected in Settings at the selected level. |
 | Secret level | Chooses the secret entrance. |
 
 While `Level Lock` is checked, changing the selection updates the locked destination. The check clears when the game exits.

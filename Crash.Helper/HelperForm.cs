@@ -31,7 +31,8 @@ namespace Crash.Helper
         private readonly Button advancedButton;
         private readonly FlowLayoutPanel rightColumn;
         private readonly HotkeyManager hotkeyManager;
-        private readonly SteamGameLauncher launcher;
+        private readonly GameLauncher launcher;
+        private bool launchingGame;
         private bool levelLockCleanupComplete;
         private bool levelLockCleanupPending;
         private bool gameSessionSeen;
@@ -53,7 +54,7 @@ namespace Crash.Helper
             levelRestart = new LevelRestart(memory);
             levelSelector = new LevelSelectorControl(dataControl)
             {
-                IsGameRunning = () => memory.IsProcessRunning,
+                IsGameRunning = () => launchingGame || memory.IsProcessRunning,
                 CanRestart = () => levelRestart.CanRestart
             };
             launchAvailabilityTimer.Tick += (s, e) => { if (!UpdateSuspended) { RefreshGameSession(); levelSelector.RefreshLaunchAvailability(); } };
@@ -61,7 +62,7 @@ namespace Crash.Helper
             Disposed += (s, e) => launchAvailabilityTimer.Dispose();
             levelSelector.SelectLevel(settings.StartupLevel);
             levelSelector.SetLevelImageVisible(settings.LevelImageEnabled);
-            launcher = new SteamGameLauncher(settings);
+            launcher = new GameLauncher(settings);
             levelSelector.LaunchRequested += LaunchGame;
             levelSelector.RestartRequested += RestartLevel;
             positionControl = new PositionControl(memory) { Enabled = false };
@@ -253,15 +254,31 @@ namespace Crash.Helper
 
         private void LaunchGame(string map)
         {
-            if (memory.IsProcessRunning) { levelSelector.RefreshLaunchAvailability(); return; }
-            dataControl.BeginLaunchSecret(map);
-            try { processControl.PrepareForLaunch(); } catch { }
-            try { launcher.Launch(map); }
+            if (UpdateSuspended || launchingGame || memory.IsProcessRunning) { levelSelector.RefreshLaunchAvailability(); return; }
+            var version = settings.LaunchGameVersion;
+            launchingGame = true;
+            levelSelector.RefreshLaunchAvailability();
+            try
+            {
+                if (processControl.HelperEnabled)
+                    dataControl.BeginLaunchSecret(map, version == GameLaunchVersion.XboxPc ? GameMemoryProfile.Xbox : GameMemoryProfile.Steam);
+                launcher.Launch(version, map);
+            }
             catch (Exception ex)
             {
                 dataControl.CancelPendingSecret();
-                MessageBox.Show(this, $"Failed to launch Steam. Tried: {settings.SteamPath}\nError: {ex.Message}", "Launch failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                string message = version == GameLaunchVersion.XboxPc
+                    ? "Failed to launch Xbox (PC). Check that the game is installed for this Windows account."
+                    : $"Failed to launch Steam. Tried: {settings.SteamPath}";
+                MessageBox.Show(this, $"{message}\nError: {ex.Message}", "Launch failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
             }
+            finally
+            {
+                launchingGame = false;
+                levelSelector.RefreshLaunchAvailability();
+            }
+            try { processControl.PrepareForLaunch(); } catch { }
         }
 
         private void RestartLevel(string map)

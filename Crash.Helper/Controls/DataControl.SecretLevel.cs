@@ -9,6 +9,7 @@ namespace Crash.Helper.Controls
     {
         private CheckBox secretLevelCheckbox;
         private System.Windows.Forms.Timer secretLevelTimer;
+        private readonly SecretLaunch launchSecret = new SecretLaunch();
         private bool secretBeforeLaunch;
         private string secretLevelSelection, pendingSecretLevel;
         private bool secretLevelSelected, pendingLoadingSeen, waitingForRestartTarget;
@@ -30,11 +31,13 @@ namespace Crash.Helper.Controls
             UpdateSecretLevel();
         }
 
-        internal void BeginLaunchSecret(string map)
+        internal void BeginLaunchSecret(string map, GameMemoryProfile profile)
         {
             if (memory == null || memory.ProcessHooked) return;
             string level = GetLevelDisplayName(map);
-            BeginPendingSecret(level, SecretLevelRules.GetValue(level, secretLevelSelected), 0, null);
+            if (string.IsNullOrEmpty(level)) return;
+            launchSecret.Begin(profile, GetMapCommand(map).Substring("loadmap ".Length), SecretLevelRules.GetValue(level, secretLevelSelected));
+            UpdateSecretLevel();
         }
 
         internal int? GetRestartSecretValue(string map) => freezeMapEnabled ? (int?)null :
@@ -43,6 +46,7 @@ namespace Crash.Helper.Controls
         internal void BeginRestartSecret(string map, int value, Func<bool> isLoading)
         {
             if (!memory.ProcessHooked) return;
+            launchSecret.Stop();
             BeginPendingSecret(GetLevelDisplayName(map), value, memory.LoadMap.Process.Id, isLoading);
         }
 
@@ -68,6 +72,7 @@ namespace Crash.Helper.Controls
 
         internal void CancelPendingSecret()
         {
+            launchSecret.Stop();
             ClearPendingSecret();
             UpdateSecretLevel();
         }
@@ -140,6 +145,19 @@ namespace Crash.Helper.Controls
             }
 
             bool canRead = memory != null && memory.ProcessHooked && memory.IsSupportedVersion;
+            if (launchSecret.Pending)
+            {
+                if (freezeMapEnabled) launchSecret.Stop();
+                else
+                {
+                    var process = canRead && Enabled ? memory.LoadMap.Process : null;
+                    string map = process == null ? null : memory.CurrentLevel.Read();
+                    var restart = process == null ? null : memory.Profile.Restart;
+                    bool loading = restart == null || memory.IsLoading ||
+                        LoadingMemory.Read(process, restart.StreamingIn) || LoadingMemory.Read(process, restart.StreamingOut);
+                    launchSecret.Refresh(process, process == null ? null : memory.Profile, map, loading);
+                }
+            }
             if (freezeMapEnabled && pendingSecretLevel != null) ClearPendingSecret();
             if (pendingSecretLevel != null) UpdatePendingSecret(canRead);
             bool active = Enabled && canRead && freezeMapEnabled && mapLockActive;
@@ -152,12 +170,12 @@ namespace Crash.Helper.Controls
             bool fixedSecret = !canChoose && defaultValue != 0;
             if (!canChoose) secretLevelSelected = false;
             bool available = active || preparing || canRestartWithSelection;
-            secretLevelCheckbox.Enabled = pendingSecretLevel == null && available && canChoose;
+            secretLevelCheckbox.Enabled = !launchSecret.Pending && pendingSecretLevel == null && available && canChoose;
             refreshingSecretCheckbox = true;
             try { secretLevelCheckbox.Checked = fixedSecret || (available && secretLevelSelected); }
             finally { refreshingSecretCheckbox = false; }
 
-            if (active || pendingSecretLevel != null) secretLevelTimer.Start();
+            if (active || launchSecret.Pending || pendingSecretLevel != null) secretLevelTimer.Start();
             else secretLevelTimer.Stop();
             if (active) memory.SecretLevel.Write(secretLevelSelected ? secretValue : defaultValue);
         }

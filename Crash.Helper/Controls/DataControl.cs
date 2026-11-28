@@ -327,6 +327,7 @@ namespace Crash.Helper.Controls
         private void StopAllTimers()
         {
             updateSuspended = true;
+            launchSecret.Stop();
             StopLivesFreeze();
             maskStatusTimer.Dispose();
             maskEvents.Dispose();
@@ -338,6 +339,7 @@ namespace Crash.Helper.Controls
         internal async Task SuspendForUpdateAsync()
         {
             updateSuspended = true;
+            launchSecret.Stop();
             ++levelLockRevision;
             mapLockActive = false;
             if (restartLoading != null) ClearPendingSecret();

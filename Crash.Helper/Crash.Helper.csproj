@@ -199,6 +199,7 @@
     <Compile Include="Memory\Position\PositionService.cs" />
     <Compile Include="Memory\LoadingMemory.cs" />
     <Compile Include="Memory\LevelRestart.cs" />
+    <Compile Include="Memory\SecretLaunch.cs" />
     <Compile Include="Memory\Fade\FadePatch.cs" />
     <Compile Include="Memory\Fade\FadeMemory.cs" />
     <Compile Include="Memory\Fade\FadeService.cs" />
@@ -217,7 +218,8 @@
     <Compile Include="Input\ForegroundApplication.cs" />
     <Compile Include="Input\HotkeyManager.cs" />
     <Compile Include="Memory\SecretLevelRules.cs" />
-    <Compile Include="Launcher\SteamGameLauncher.cs" />
+    <Compile Include="Launcher\GameLauncher.cs" />
+    <Compile Include="Launcher\XboxGameLauncher.cs" />
     <Compile Include="HelperSettings.cs" />
     <Compile Include="SettingsForm.cs">
       <SubType>Form</SubType>

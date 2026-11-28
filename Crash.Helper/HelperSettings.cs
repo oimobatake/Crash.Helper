@@ -11,6 +11,13 @@ using System.Globalization;
 namespace Crash.Helper
 {
     [DataContract]
+    public enum GameLaunchVersion
+    {
+        [EnumMember] Steam = 0,
+        [EnumMember] XboxPc = 1
+    }
+
+    [DataContract]
     public sealed class HotkeyBinding
     {
         [DataMember] public uint Key { get; set; }
@@ -40,6 +47,7 @@ namespace Crash.Helper
         public const string DefaultStartupLevel = "Crash 1 - The Wumpa Islands";
         public static string FilePath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CrashHelper_Settings.json");
         [DataMember] public string SteamPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam", "steam.exe");
+        [DataMember] public GameLaunchVersion LaunchGameVersion { get; set; } = GameLaunchVersion.Steam;
         [DataMember] public bool HotkeysEnabled { get; set; } = true;
         [DataMember] public bool AutoUpdate { get; set; } = true;
         [DataMember] public bool LevelImageEnabled { get; set; } = true;
@@ -73,6 +81,7 @@ namespace Crash.Helper
         public void CopyFrom(HelperSettings source)
         {
             SteamPath = source.SteamPath;
+            LaunchGameVersion = source.LaunchGameVersion;
             HotkeysEnabled = source.HotkeysEnabled;
             AdvancedControlsEnabled = source.AdvancedControlsEnabled;
             AutoUpdate = source.AutoUpdate;
@@ -118,6 +127,7 @@ namespace Crash.Helper
                 if (!IsMovementValueValid(settings.CameraFollowVerticalDeadzone)) settings.CameraFollowVerticalDeadzone = DefaultCameraFollowVerticalDeadzone;
                 if (!IsMovementValueValid(settings.CameraFollowSpeed)) settings.CameraFollowSpeed = DefaultCameraFollowSpeed;
                 if (string.IsNullOrWhiteSpace(settings.SteamPath)) settings.SteamPath = new HelperSettings().SteamPath;
+                if (settings.LaunchGameVersion != GameLaunchVersion.XboxPc) settings.LaunchGameVersion = GameLaunchVersion.Steam;
                 return settings;
             }
         }
