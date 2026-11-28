@@ -5,38 +5,58 @@ using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Memory
 {
+    internal sealed class LevelRestartProfile
+    {
+        internal readonly int MainUpdate, CommandManager, ExecuteCommand, StreamingManager;
+        internal readonly int[] StreamingIn, StreamingOut;
+        internal readonly byte[] UpdateEntry, CommandEntry;
+
+        internal LevelRestartProfile(int mainUpdate, int commandManager, int executeCommand, int streamingManager,
+            byte[] updateEntry, byte[] commandEntry)
+        {
+            MainUpdate = mainUpdate;
+            CommandManager = commandManager;
+            ExecuteCommand = executeCommand;
+            StreamingManager = streamingManager;
+            StreamingIn = new[] { streamingManager, 0x28 };
+            StreamingOut = new[] { streamingManager, 0x2A };
+            UpdateEntry = updateEntry;
+            CommandEntry = commandEntry;
+        }
+    }
+
     internal sealed class LevelRestart : IDisposable
     {
-        private const int MainUpdate = 0x169B90;
-        private const int CommandManager = 0x1A5C690;
-        private const int ExecuteCommand = 0x118190;
-        private const int StreamingManager = 0x1AA1F68;
         private const int SecretValueOffset = 4;
         private const int CommandOffset = 16;
-        private static readonly int[] StreamingIn = { StreamingManager, 0x28 };
-        private static readonly int[] StreamingOut = { StreamingManager, 0x2A };
-        private static readonly byte[] UpdateEntry = { 0x48, 0x89, 0x5C, 0x24, 0x08 };
-        private static readonly byte[] CommandEntry = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57 };
 
         private readonly CrashMemory game;
         private readonly Stopwatch requestAge = new Stopwatch();
         private RuntimeMemory memory;
         private long hook, data;
-        private byte[] jump;
+        private byte[] jump, updateEntry;
         private bool installed;
 
         internal LevelRestart(CrashMemory game) => this.game = game;
 
-        internal bool CanRestart => game.ProcessHooked && game.Profile == GameMemoryProfile.Steam && !requestAge.IsRunning && !IsLoading;
+        internal bool CanRestart => game.ProcessHooked && game.Profile?.Restart != null && !requestAge.IsRunning && !IsLoading;
 
-        internal bool IsLoading => game.IsLoading || LoadingMemory.Read(game.LoadMap.Process, StreamingIn) || LoadingMemory.Read(game.LoadMap.Process, StreamingOut);
+        internal bool IsLoading
+        {
+            get
+            {
+                var restart = game.Profile?.Restart;
+                return restart == null || game.IsLoading || LoadingMemory.Read(game.LoadMap.Process, restart.StreamingIn) ||
+                    LoadingMemory.Read(game.LoadMap.Process, restart.StreamingOut);
+            }
+        }
 
         internal bool FullRestart(string command, int? secretLevel)
         {
             if (!CanRestart) return false;
             var target = game.LoadMap.Process;
             if (memory != null && (memory.Process.HasExited || memory.Process.Id != target.Id)) Dispose();
-            if (memory == null) Bind(target);
+            if (memory == null) Bind(target, game.Profile);
 
             var bytes = Encoding.UTF8.GetBytes(command + "\0");
             bool queued = false;
@@ -45,9 +65,9 @@ namespace Crash.Helper.Memory
                 if (IsLoading) return;
                 if (!installed)
                 {
-                    memory.Require(hook, UpdateEntry);
+                    memory.Require(hook, updateEntry);
                     try { memory.WriteCode(hook, jump); }
-                    catch { memory.WriteCode(hook, UpdateEntry); throw; }
+                    catch { memory.WriteCode(hook, updateEntry); throw; }
                     installed = true;
                 }
                 memory.Require(hook, jump);
@@ -60,19 +80,21 @@ namespace Crash.Helper.Memory
             return queued;
         }
 
-        private void Bind(Process target)
+        private void Bind(Process target, GameMemoryProfile profile)
         {
-            var runtime = new RuntimeMemory(target);
+            var restart = profile.Restart;
+            var runtime = new RuntimeMemory(target, profile);
             try
             {
-                long mainUpdate = runtime.Base + MainUpdate;
-                runtime.Require(mainUpdate, UpdateEntry);
-                runtime.Require(runtime.Base + ExecuteCommand, CommandEntry);
+                long mainUpdate = runtime.Base + restart.MainUpdate;
+                runtime.Require(mainUpdate, restart.UpdateEntry);
+                runtime.Require(runtime.Base + restart.ExecuteCommand, restart.CommandEntry);
                 long cave = runtime.Allocate(mainUpdate);
                 long mailbox = cave + 4096;
-                runtime.Write(cave, Build(cave, mailbox, runtime.Base));
+                runtime.Write(cave, Build(cave, mailbox, runtime.Base, profile));
                 runtime.Protect(cave);
-                jump = RuntimeCode.Jump(mainUpdate, cave);
+                jump = RuntimeCode.Jump(mainUpdate, cave, restart.UpdateEntry.Length);
+                updateEntry = restart.UpdateEntry;
                 hook = mainUpdate;
                 data = mailbox;
                 memory = runtime;
@@ -96,15 +118,17 @@ namespace Crash.Helper.Memory
                 {
                     memory.Write(data, BitConverter.GetBytes(0));
                     memory.Require(hook, jump);
-                    memory.WriteCode(hook, UpdateEntry);
+                    memory.WriteCode(hook, updateEntry);
                 });
             }
             installed = false;
             requestAge.Reset();
         }
 
-        private static byte[] Build(long cave, long data, long module)
+        private static byte[] Build(long cave, long data, long module, GameMemoryProfile profile)
         {
+            var restart = profile.Restart;
+            var loading = profile.Loading;
             var code = new RuntimeCode(cave);
             code.Save();
             code.RipImmediate(data, 0, 0x81, 0x3D); // cmp dword ptr [request], 0
@@ -112,14 +136,15 @@ namespace Crash.Helper.Memory
             code.RipImmediate(data, 0, 0xC7, 0x05);
 
             // Check the game's loading state again on its main update thread.
-            code.Rip(module + GameMemoryProfile.Steam.Loading[0], 0x48, 0x8B, 0x05);
+            code.Rip(module + loading[0], 0x48, 0x8B, 0x05);
             code.Emit(0x48, 0x85, 0xC0);
             code.Branch("return", 0x0F, 0x84);
-            code.Emit(0x48, 0x8B, 0x80, 0xA0, 0, 0, 0, 0x48, 0x85, 0xC0);
+            code.Emit(0x48, 0x8B, 0x80); code.Int(loading[1]);
+            code.Emit(0x48, 0x85, 0xC0);
             code.Branch("return", 0x0F, 0x84);
-            code.Emit(0x80, 0xB8, 0x2C, 0x02, 0, 0, 0);
+            code.Emit(0x80, 0xB8); code.Int(loading[2]); code.Emit(0);
             code.Branch("return", 0x0F, 0x85);
-            code.Rip(module + StreamingManager, 0x48, 0x8B, 0x05);
+            code.Rip(module + restart.StreamingManager, 0x48, 0x8B, 0x05);
             code.Emit(0x48, 0x85, 0xC0);
             code.Branch("return", 0x0F, 0x84);
             // Streaming can begin before the load screen opens and end after it closes.
@@ -127,7 +152,7 @@ namespace Crash.Helper.Memory
             code.Branch("return", 0x0F, 0x85);
 
             // Apply an unlocked secret selection only when the game accepts the restart.
-            var secretOffsets = GameMemoryProfile.Steam.SecretLevel;
+            var secretOffsets = profile.SecretLevel;
             code.Rip(data + SecretValueOffset, 0x8B, 0x05);
             code.Emit(0x83, 0xF8, 0xFF); // -1 keeps the existing Level Lock behavior.
             code.Branch("load", 0x0F, 0x84);
@@ -141,13 +166,13 @@ namespace Crash.Helper.Memory
 
             code.Label("load");
             // Use the immediate command entry so an active Level Lock cannot replace this request.
-            code.Rip(module + CommandManager, 0x48, 0x8D, 0x0D);
+            code.Rip(module + restart.CommandManager, 0x48, 0x8D, 0x0D);
             code.Rip(data + CommandOffset, 0x48, 0x8D, 0x15);
-            code.Call(module + ExecuteCommand);
+            code.Call(module + restart.ExecuteCommand);
             code.Label("return");
             code.Restore();
-            code.Emit(UpdateEntry);
-            code.Emit(RuntimeCode.Jump(code.Address, module + MainUpdate + UpdateEntry.Length));
+            code.Emit(restart.UpdateEntry);
+            code.Emit(RuntimeCode.Jump(code.Address, module + restart.MainUpdate + restart.UpdateEntry.Length));
             return code.Finish();
         }
 

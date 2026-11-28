@@ -20,6 +20,7 @@ namespace Crash.Helper.Memory
         internal byte[] FadeOriginal { get; private set; }
         internal int[][] Flags { get; private set; }
         internal byte?[] LevelLockPattern { get; private set; }
+        internal LevelRestartProfile Restart { get; private set; }
         internal Camera.CameraMemoryProfile Camera { get; private set; }
 
         internal static readonly GameMemoryProfile Steam = new GameMemoryProfile
@@ -36,6 +37,9 @@ namespace Crash.Helper.Memory
             CurrentLevel = new[] { 0x01A5C6E0 },
             LoadMap = new[] { 0x01A5C6D8, 0x18 },
             SecretLevel = new[] { 0x01A69A98, 0x30, 0x1740 },
+            Restart = new LevelRestartProfile(0x169B90, 0x1A5C690, 0x118190, 0x1AA1F68,
+                new byte[] { 0x48, 0x89, 0x5C, 0x24, 0x08 },
+                new byte[] { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57 }),
             Position = new[]
             {
                 new[] { 0x01A5C160, 0x18, 0x8, 0x80 },
@@ -61,6 +65,9 @@ namespace Crash.Helper.Memory
             CurrentLevel = new[] { 0x01A84000 },
             LoadMap = new[] { 0x01A83FF8, 0x18 },
             SecretLevel = new[] { 0x01A93118, 0x30, 0x1718 },
+            Restart = new LevelRestartProfile(0x15BB40, 0x1A83FB0, 0x1070D0, 0x1AC9368,
+                new byte[] { 0x48, 0x89, 0x4C, 0x24, 0x08 },
+                new byte[] { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x20 }),
             Position = new[]
             {
                 new[] { 0x01A83B50, 0xE0, 0x80 },

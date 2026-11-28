@@ -144,7 +144,7 @@ namespace Crash.Helper.Controls
             if (pendingSecretLevel != null) UpdatePendingSecret(canRead);
             bool active = Enabled && canRead && freezeMapEnabled && mapLockActive;
             bool preparing = secretBeforeLaunch && memory != null && !memory.ProcessHooked;
-            bool canRestartWithSelection = Enabled && canRead && !freezeMapEnabled && memory.Profile == GameMemoryProfile.Steam;
+            bool canRestartWithSelection = Enabled && canRead && !freezeMapEnabled && memory.Profile.Restart != null;
             string level = active ? GetLevelDisplayName(storedMap) : secretLevelSelection;
             int defaultValue = SecretLevelRules.GetValue(level, false);
             int secretValue = SecretLevelRules.GetValue(level, true);

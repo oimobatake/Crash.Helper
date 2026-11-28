@@ -80,7 +80,7 @@ namespace Crash.Helper.Controls
             SafeAction(() =>
             {
                 RefreshLevelDisplay();
-                if (!Enabled || !memory.ProcessHooked || memory.Profile != GameMemoryProfile.Steam) return;
+                if (!Enabled || !memory.ProcessHooked || memory.Profile?.Restart == null) return;
                 string command = GetMapCommand(newValue);
                 if (command.Length == 0 || string.Equals(observedLevel, command, StringComparison.OrdinalIgnoreCase)) return;
                 observedLevel = command;
