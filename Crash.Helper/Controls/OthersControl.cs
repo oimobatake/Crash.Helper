@@ -23,7 +23,7 @@ namespace Crash.Helper.Controls
 
         internal OthersControl()
         {
-            Text = "Others"; Size = new Size(285, 55); Margin = new Padding(0, 5, 0, 0); Enabled = false;
+            Text = "Practice"; Size = new Size(285, 55); Margin = new Padding(0, 5, 0, 0); Enabled = false;
             Controls.Add(disableFade);
             instantRespawn.Location = new Point(disableFade.Right + 12, disableFade.Top);
             Controls.Add(instantRespawn);

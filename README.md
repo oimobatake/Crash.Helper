@@ -4,20 +4,13 @@ CrashHelper is a speedrun practice tool for Crash Bandicoot N. Sane Trilogy.
 It lets you adjust lives and masks, repeat levels, return to saved positions, and control the camera while the game is running.  
 Use it to practice difficult sections, explore levels, or set up camera angles.
 
-## Compatibility
-
-- Supports recognized builds of the Steam and Xbox PC versions of the game.
-- Requires Windows and .NET Framework 4.8.
-- The Process panel shows the detected version. If it shows "Unknown", game-editing controls stay disabled because the build is not recognized.
-- `Launch Game` uses Steam. For the Xbox PC version, start the game yourself, then let CrashHelper connect.
-
 ## Getting started
 
 1. Open `Crash.Helper.exe` and start the game.
 2. Keep `Helper enabled` checked. CrashHelper automatically looks for the game and shows "Process attached." when connected.
 3. Use the Data and Level panels for lives, masks, and level selection.
 4. Open `Settings` to assign keyboard and controller shortcuts, change the Steam application path, choose a startup level, or edit game flags.
-5. Turn on `Advanced Controls` to show the Position, Camera, and Others panels.
+5. Turn on `Advanced Controls` to show the Position and Camera panels.
 
 To start the Steam game at a particular level, select a level and click `Launch Game` before starting the game. If Steam is installed in a different location, choose "steam.exe" under [Settings] -> [CrashHelper] -> "Steam application".
 
@@ -28,14 +21,12 @@ To start the Steam game at a particular level, select a level and click `Launch 
 | Control | What it does |
 | --- | --- |
 | Lives + / - | Changes lives one at a time, from 0 to 999. |
-| Freeze lives | Keeps lives at the stored value. You can still change that value with the helper. |
+| Freeze lives | Keeps lives at the stored value. |
 | Masks + / - | Immediately collects or removes one mask through the game's events (0–3). |
 | Freeze masks | Holds the selected mask count. |
-| Maskform when hit | Available while masks are frozen. Holds two masks, then collects two more when damage reduces the count to one, starting normal timed invincibility. Returns to holding two after invincibility expires. |
+| Maskform when hit | Becomes invincible automatically when hit. |
 
 Under `Settings` → `CrashHelper`, enable `Legacy Mask Option` to use the previous memory-value controls. 
-
-Keyboard actions can also set lives directly to 0 or 99.
 
 ### Select and repeat levels
 
@@ -43,10 +34,10 @@ The level list covers all three games. Optional preview images help you identify
 
 | Control | What it does |
 | --- | --- |
-| Level Restart | immediately loads a different selected level on Steam. It is disabled during loading. |
+| Level Restart | Loads the selected level on Steam, including the current level. It is disabled during loading. |
 | Level Lock | keeps the selected level as the destination for subsequent loads. Uncheck it to release the lock. |
 | Launch Game | starts the Steam game with the selected level as its starting map. |
-| Secret level | Chooses the secret entrance for Air Crash, Snow Go, Road to Ruin, Hang'em High, or Future Frenzy. With `Level Lock` off, the choice applies when you use `Level Restart` on Steam or `Launch Game` before starting the game. With `Level Lock` on, it applies to every load of the locked level. |
+| Secret level | Chooses the secret entrance for Air Crash, Snow Go, Road to Ruin, Hang'em High, or Future Frenzy. With `Level Lock` off, changes apply when you use `Level Restart` on Steam or `Launch Game` before starting the game. With `Level Lock` on, changes apply immediately. Selecting a level without a choice of entrances clears the checkbox. |
 
 While `Level Lock` is checked, changing the selection updates the locked destination. The check clears when the game exits.
 
@@ -94,9 +85,9 @@ These checkboxes apply changes to the running game immediately.
 
 ### Control fade behavior
 
-Under [Advanced Controls] -> [Others], `Disable fade write` stops the game from updating its fade value. On Steam, position editing and movement remain available during a fade, and with this option enabled, while the current player entity is valid. Writes stop when the player despawns or cannot be resolved. Xbox PC keeps the earlier safety behavior: enabling this option disables position editing and clears position freezes.
+In the Practice panel, `Disable fade write` stops the game from updating its fade value. On Steam, position editing and movement remain available during a fade, and with this option enabled, while the current player entity is valid. Writes stop when the player despawns or cannot be resolved. Xbox PC keeps the earlier safety behavior: enabling this option disables position editing and clears position freezes.
 
-The adjacent `Instant respawn` checkbox shortens standard deaths, supported animal-ride death animations, and bonus-round deaths on the recognized Steam build. It hides checkpoint death fades and shortens the fade-out wait while the game handles the checkpoint transition. The bear's fatal-impact timer can finish before landing. The game still selects the checkpoint and performs the level reset. Bonus failures clear the temporary fruit, crate, and life tallies through the game's own setters and continue through the normal return to the level. Uncheck the option to restore the default timing, or assign a shortcut under `Settings` → `Hotkeys` → `Others`. Turning off `Helper enabled` clears the checkbox. This option is unavailable on Xbox PC.
+The adjacent `Instant respawn` checkbox shortens standard deaths, supported animal-ride death animations, and bonus-round deaths on the recognized Steam build. It hides checkpoint death fades and shortens the fade-out wait while the game handles the checkpoint transition. The bear's fatal-impact timer can finish before landing. The game still selects the checkpoint and performs the level reset. Bonus failures clear the temporary fruit, crate, and life tallies through the game's own setters and continue through the normal return to the level. Uncheck the option to restore the default timing, or assign a shortcut under `Settings` → `Hotkeys` → `Practice`. Turning off `Helper enabled` clears the checkbox. This option is unavailable on Xbox PC.
 
 ## Keyboard shortcuts and settings
 

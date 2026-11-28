@@ -55,7 +55,7 @@ namespace Crash.Helper
             levelSelector = new LevelSelectorControl(dataControl)
             {
                 IsGameRunning = () => memory.IsProcessRunning,
-                CanRestart = CanRestartLevel
+                CanRestart = () => levelRestart.CanRestart
             };
             launchAvailabilityTimer.Tick += (s, e) => { if (!UpdateSuspended) { RefreshGameSession(); levelSelector.RefreshLaunchAvailability(); } };
             launchAvailabilityTimer.Start();
@@ -107,6 +107,7 @@ namespace Crash.Helper
             leftColumn.Controls.Add(processControl);
             leftColumn.Controls.Add(dataControl);
             leftColumn.Controls.Add(levelSelector);
+            leftColumn.Controls.Add(othersControl);
             positionControl.Location = new Point(7, 19);
             positionControl.Margin = Padding.Empty;
             positionBox = new CheckableGroupBox("Position", positionControl)
@@ -125,8 +126,6 @@ namespace Crash.Helper
             cameraControl.SizeChanged += (s, e) => cameraBox.Height = cameraControl.Height + 26;
             cameraBox.Height = cameraControl.Height + 26;
             rightColumn.Controls.Add(cameraBox);
-            othersControl.Width = cameraBox.Width;
-            rightColumn.Controls.Add(othersControl);
             positionControl.InputStateChanged += RefreshAdvancedGroups;
             cameraControl.InputStateChanged += RefreshAdvancedGroups;
             var settingsRow = new Panel { Height = Math.Max(settingsButton.PreferredSize.Height, advancedButton.PreferredSize.Height), Width = levelSelector.Width, Margin = new Padding(levelSelector.Margin.Left, 3, levelSelector.Margin.Right, 3) };
@@ -199,7 +198,6 @@ namespace Crash.Helper
             {
                 positionControl.ResetControls();
                 cameraControl.ResetControls();
-                othersControl.ResetControls();
             }
             SuspendLayout();
             rightColumn.Visible = settings.AdvancedControlsEnabled;
@@ -245,7 +243,7 @@ namespace Crash.Helper
             }
             positionControl.RefreshValues();
             RefreshAdvancedGroups();
-            othersControl.SetAvailability(advancedReady ? memory.LoadMap.Process : null, advancedReady ? memory.Profile : null);
+            othersControl.SetAvailability(ready ? memory.LoadMap.Process : null, ready ? memory.Profile : null);
             if (!helperEnabled) othersControl.ResetInstantRespawn();
             levelSelector.ApplyAvailability(canConfigure);
             dataControl.SetSecretLaunchAvailability(canConfigure && helperEnabled && !memory.ProcessHooked);
@@ -269,12 +267,9 @@ namespace Crash.Helper
             }
         }
 
-        private bool CanRestartLevel(string map) => levelRestart.CanRestart &&
-            !string.Equals(map, DataControl.GetMapCommand(memory.CurrentLevel.Read()), StringComparison.OrdinalIgnoreCase);
-
         private void RestartLevel(string map)
         {
-            if (UpdateSuspended || !dataControl.Enabled || !CanRestartLevel(map)) return;
+            if (UpdateSuspended || !dataControl.Enabled) return;
             try
             {
                 int? secret = dataControl.GetRestartSecretValue(map);

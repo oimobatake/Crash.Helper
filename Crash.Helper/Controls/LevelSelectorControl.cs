@@ -254,8 +254,7 @@ namespace Crash.Helper.Controls
             if (combo.Items.Count > 0) combo.SelectedIndex = 0;
             combo.SelectedIndexChanged += (s, e) =>
             {
-                if (dataControl.IsMapFrozen) dataControl.LockSelectedLevel();
-                dataControl.SetSecretLevelSelection(combo.SelectedItem as string);
+                dataControl.SetSelectedLevel(combo.SelectedItem as string);
                 RefreshRestartAvailability();
             };
 
@@ -271,7 +270,7 @@ namespace Crash.Helper.Controls
             dataControl.AttachLevelControls(levelBox, combo);
             levelBox.Layout += (s, e) => CenterPair(levelBox, restartButton, launchButton, combo.Left);
             CenterPair(levelBox, restartButton, launchButton, combo.Left);
-            dataControl.SetSecretLevelSelection(combo.SelectedItem as string);
+            dataControl.SetSelectedLevel(combo.SelectedItem as string);
             this.Controls.Add(levelBox);
             InitializeLevelImage(levelBox);
 
@@ -291,9 +290,9 @@ namespace Crash.Helper.Controls
         internal event Action<string> RestartRequested;
         public int LaunchButtonRight => launchButton.Right;
         internal Func<bool> IsGameRunning { get; set; } = () => false;
-        internal Func<string, bool> CanRestart { get; set; } = map => false;
+        internal Func<bool> CanRestart { get; set; } = () => false;
         internal void RefreshLaunchAvailability() => launchButton.Enabled = !IsGameRunning();
-        internal void RefreshRestartAvailability() => restartButton.Enabled = dataControl.Enabled && TryGetSelectedMap(out var map) && CanRestart(map);
+        internal void RefreshRestartAvailability() => restartButton.Enabled = dataControl.Enabled && TryGetSelectedMap(out _) && CanRestart();
 
         public void ApplyAvailability(bool canConfigure)
         {

@@ -68,7 +68,7 @@ namespace Crash.Helper
                 OrbitMovement(camera, "Zoom In", 2, -1),
                 OrbitMovement(camera, "Zoom Out", 2, 1),
                 new Hotkey("Toggle camera input", KeyModifiers.None, 0, camera.ToggleMovement));
-            AddGroup("Others",
+            AddGroup("Practice",
                 new Hotkey("Disable fade write", KeyModifiers.None, 0, others.ToggleFade),
                 new Hotkey("Instant respawn", KeyModifiers.None, 0, others.ToggleInstantRespawn));
             return hotkeys;

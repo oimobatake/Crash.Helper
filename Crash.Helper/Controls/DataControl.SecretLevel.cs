@@ -17,9 +17,10 @@ namespace Crash.Helper.Controls
         private Func<bool> restartLoading;
         private bool refreshingSecretCheckbox;
 
-        internal void SetSecretLevelSelection(string level)
+        internal void SetSelectedLevel(string level)
         {
             secretLevelSelection = level;
+            if (IsMapFrozen) LockSelectedLevel();
             UpdateSecretLevel();
         }
 
@@ -99,6 +100,8 @@ namespace Crash.Helper.Controls
 
             pendingSecretProcessId = memory.LoadMap.Process.Id;
             bool atTarget = GetLevelDisplayName(memory.CurrentLevel.Read()) == pendingSecretLevel;
+            bool loading = restartLoading?.Invoke() ?? memory.IsLoading;
+            pendingLoadingSeen |= loading;
             if (restartLoading != null)
             {
                 // The restart applies the initial value on the game thread. Only maintain it while its target loads.
@@ -109,13 +112,13 @@ namespace Crash.Helper.Controls
                 }
                 if (waitingForRestartTarget)
                 {
+                    // The current map can already match before a same-level restart begins.
+                    if (!pendingLoadingSeen) return;
                     waitingForRestartTarget = false;
                     pendingSecretDeadline = now.AddSeconds(60);
                 }
             }
 
-            bool loading = restartLoading?.Invoke() ?? memory.IsLoading;
-            pendingLoadingSeen |= loading;
             memory.SecretLevel.Write(pendingSecretValue);
             if (loading || !atTarget) pendingReadySince = DateTime.MinValue;
             else
@@ -137,23 +140,25 @@ namespace Crash.Helper.Controls
             }
 
             bool canRead = memory != null && memory.ProcessHooked && memory.IsSupportedVersion;
+            if (freezeMapEnabled && pendingSecretLevel != null) ClearPendingSecret();
             if (pendingSecretLevel != null) UpdatePendingSecret(canRead);
             bool active = Enabled && canRead && freezeMapEnabled && mapLockActive;
             bool preparing = secretBeforeLaunch && memory != null && !memory.ProcessHooked;
             bool canRestartWithSelection = Enabled && canRead && !freezeMapEnabled && memory.Profile == GameMemoryProfile.Steam;
             string level = active ? GetLevelDisplayName(storedMap) : secretLevelSelection;
-            secretLevelCheckbox.Enabled = pendingSecretLevel == null && (active || preparing || canRestartWithSelection) &&
-                SecretLevelRules.GetValue(level, true) != SecretLevelRules.GetValue(level, false);
-            if (secretLevelCheckbox.Enabled || canRead)
-            {
-                refreshingSecretCheckbox = true;
-                try { secretLevelCheckbox.Checked = secretLevelCheckbox.Enabled ? secretLevelSelected : memory.SecretLevel.Read() != 0; }
-                finally { refreshingSecretCheckbox = false; }
-            }
-            secretLevelTimer.Interval = active || pendingSecretLevel != null ? 10 : 100;
-            if (active || pendingSecretLevel != null || (canRead && !secretLevelCheckbox.Enabled)) secretLevelTimer.Start();
+            int defaultValue = SecretLevelRules.GetValue(level, false);
+            int secretValue = SecretLevelRules.GetValue(level, true);
+            bool canChoose = defaultValue != secretValue;
+            if (!canChoose) secretLevelSelected = false;
+            bool available = active || preparing || canRestartWithSelection;
+            secretLevelCheckbox.Enabled = pendingSecretLevel == null && available && canChoose;
+            refreshingSecretCheckbox = true;
+            try { secretLevelCheckbox.Checked = available && secretLevelSelected; }
+            finally { refreshingSecretCheckbox = false; }
+
+            if (active || pendingSecretLevel != null) secretLevelTimer.Start();
             else secretLevelTimer.Stop();
-            if (active && pendingSecretLevel == null) memory.SecretLevel.Write(SecretLevelRules.GetValue(level, secretLevelSelected));
+            if (active) memory.SecretLevel.Write(secretLevelSelected ? secretValue : defaultValue);
         }
 
         public void ToggleSecretLevel() { if (secretLevelCheckbox.Enabled) secretLevelCheckbox.Checked = !secretLevelCheckbox.Checked; }

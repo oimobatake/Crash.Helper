@@ -57,7 +57,8 @@ namespace Crash.Helper.Controls
             TableLayoutPanel table = null;
             string currentGroup = null;
             int row = 0;
-            foreach (var action in manager.Hotkeys)
+            var groupOrder = new[] { "Data", "Level", "Practice", "Position", "Camera" };
+            foreach (var action in manager.Hotkeys.OrderBy(action => Array.IndexOf(groupOrder, action.Group)))
             {
                 if (action.Group != currentGroup)
                 {
