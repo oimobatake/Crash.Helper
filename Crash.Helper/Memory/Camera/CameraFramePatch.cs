@@ -15,10 +15,12 @@ namespace Crash.Helper.Memory.Camera
         private readonly CameraFrameProfile frame;
         private long cave, header, model, actor, epoch, returnRequest;
         private int groups;
-        private bool installed, followSuspended, orbit, returnPending;
+        private bool installed, followSuspended, orbit, returnPending, deathHold, holding;
         private float scale = 1;
         private const float DefaultPlayerCameraHeight = 45f;
-        private float[] desired, orbitPlayer;
+        private float[] desired, orbitPlayer, lastPose, heldPose;
+        private long sceneFirst, sceneSecond;
+        private CameraFollow.RespawnView lastFollowView, respawnView;
         private long orbitHeightEpoch = -1;
         private float orbitHeight;
         private float[] followOffset;
@@ -40,6 +42,7 @@ namespace Crash.Helper.Memory.Camera
         internal void Enable(bool xyz, bool rotation)
         {
             int next = (xyz ? 1 : 0) | (rotation ? 2 : 0);
+            lastFollowView = respawnView = null;
             var current = ReadValues();
             if (groups == next) return;
             bool released = (groups & ~next) != 0;
@@ -49,7 +52,11 @@ namespace Crash.Helper.Memory.Camera
                 monitoredCamera = 0;
             }
             groups = next; orbit = false;
-            if (next == 0) desired = null;
+            if (next == 0)
+            {
+                desired = lastPose = heldPose = null;
+                holding = false;
+            }
             else if (desired != null && current != null) desired = current;
             if (next != 0) EnsureInstalled();
             if (installed) Publish(released && actor != 0 && !LoadingMemory.Read(memory.Process, memory.Profile.Loading, memory.Base));
@@ -90,9 +97,29 @@ namespace Crash.Helper.Memory.Camera
         internal void SetFollowAvailable(bool available)
         {
             if (followSuspended == !available) return;
-            followSuspended = !available; desired = null; orbit = false;
-            if (installed) Publish(false);
+            followSuspended = !available;
+            ReadValues();
         }
+        internal void SetDeathHold(bool value, bool following)
+        {
+            if (!following) lastFollowView = respawnView = null;
+            else if (value && !deathHold && respawnView == null) respawnView = lastFollowView;
+            deathHold = value;
+        }
+
+        internal void RememberFollow(CameraFollow follow, float[] pose, float[] player)
+        {
+            var view = follow.CaptureRespawnView(pose, player, (groups & 2) != 0);
+            if (view != null) lastFollowView = view;
+        }
+
+        internal bool ResumeFollowIfPending(CameraFollow follow, float[] player)
+        {
+            if (respawnView == null) return false;
+            ReadValues(follow, player);
+            return true;
+        }
+
         internal void SetOrbit(bool enabled, float[] player, float followScale)
         {
             orbit = enabled && player != null && player.All(RuntimeMemory.Finite) && followScale > 0 && RuntimeMemory.Finite(followScale);
@@ -114,23 +141,73 @@ namespace Crash.Helper.Memory.Camera
             if (follow == null) return;
             followDeadzone = follow.Deadzone; followSpeed = follow.Speed; followGeneration = follow.Generation;
         }
-        internal float[] ReadValues()
+        internal float[] ReadValues() => ReadValues(null, null);
+
+        private float[] ReadValues(CameraFollow resumedFollow, float[] player)
         {
             try
             {
-                var guards = new List<RuntimeGuard>(); long address = memory.Camera(guards);
-                if (address == 0) { Invalidate(); return null; }
+                var cameraGuards = new List<RuntimeGuard>(); long address = memory.Camera(cameraGuards);
+                if (address == 0 || (cameraGuards[0].Value & 0xff) == 0) { Invalidate(); return null; }
                 var values = Pose(memory.Read(address, 24));
                 if (!values.All(RuntimeMemory.Finite)) { Invalidate(); return null; }
+                var guards = new List<RuntimeGuard>(cameraGuards);
                 long subject = memory.CameraSubject(guards);
-                if (!memory.Matches(guards)) return null;
-                if (model != address || actor != subject || !SameGuards(binding, guards))
+                bool sameScene = cameraGuards[0].Value == sceneFirst && cameraGuards[1].Value == sceneSecond;
+                if (!sameScene)
                 {
-                    model = address; actor = subject; binding = guards; desired = null; orbit = false; epoch++;
+                    sceneFirst = cameraGuards[0].Value; sceneSecond = cameraGuards[1].Value;
+                    lastPose = heldPose = null;
+                    lastFollowView = respawnView = null;
+                }
+                if (subject == 0 && respawnView == null) respawnView = lastFollowView;
+                bool resuming = respawnView != null && !deathHold && !followSuspended && subject != 0 &&
+                    resumedFollow != null && player != null && player.All(RuntimeMemory.Finite);
+                bool hold = groups != 0 && (deathHold || (respawnView != null && !resuming) ||
+                    (lastPose != null && (subject == 0 || followSuspended)));
+                if (hold)
+                {
+                    // An absolute pose does not depend on an actor that can despawn or lose its camera target.
+                    guards = cameraGuards;
+                    subject = 0;
+                }
+                if (!memory.Matches(guards)) return null;
+                bool holdChanged = holding != hold;
+                bool rebound = model != address || actor != subject || !SameGuards(binding, guards);
+                if (hold && heldPose == null) heldPose = (sameScene ? FramePose(96) ?? lastPose : null) ?? (float[])values.Clone();
+                if (holdChanged)
+                {
+                    holding = hold;
+                    desired = hold ? null : heldPose;
+                    if (!hold && !resuming) heldPose = null;
+                    orbit = false;
+                    followOffset = null;
+                    returnPending = false;
+                }
+                if (rebound)
+                {
+                    model = address; actor = subject; binding = guards; orbit = false; epoch++;
+                    if (!holdChanged) desired = null;
                     returnPending = false;
                     monitoredCamera = 0;
-                    if (installed) Publish(false);
                 }
+                if (resuming)
+                {
+                    var view = respawnView;
+                    var restored = resumedFollow.RestoreRespawnView(view, values, view.IsOrbit ? OrbitCenter(player) : player);
+                    if (restored != null)
+                    {
+                        desired = restored;
+                        SetOrbit(view.IsOrbit, player, resumedFollow.Scale);
+                        SetNativeFollow(view.IsOrbit ? null : resumedFollow);
+                    }
+                    // Publish the restored pose with the new actor in the same packet.
+                    if (installed && !Publish(false)) return null;
+                    respawnView = null;
+                    heldPose = null;
+                }
+                else if (installed && (rebound || holdChanged)) Publish(false);
+                if (holding) return (float[])heldPose.Clone();
                 if (returnPending)
                 {
                     if (memory.Number(header + CameraFrameCode.ReturnAcknowledgement) == returnRequest)
@@ -153,10 +230,12 @@ namespace Crash.Helper.Memory.Camera
                 }
                 if (desired != null)
                     for (int i = 0; i < 5; i++) if ((groups & (i < 3 ? 1 : 2)) != 0) values[i] = desired[i];
-                if (followOffset != null && groups != 0)
+                if (groups != 0)
                 {
                     var applied = FramePose(96);
-                    if (applied != null) for (int i = 0; i < 3; i++) values[i] = applied[i];
+                    if (followOffset != null && applied != null)
+                        for (int i = 0; i < 3; i++) values[i] = applied[i];
+                    lastPose = applied ?? (float[])values.Clone();
                 }
                 return values;
             }
@@ -230,9 +309,9 @@ namespace Crash.Helper.Memory.Camera
             returnDeadline = 0;
             Publish(false);
         }
-        private void Publish(bool returnToPlayer)
+        private bool Publish(bool returnToPlayer)
         {
-            if (!installed || binding == null) return;
+            if (!installed || binding == null) return false;
             if (returnToPlayer)
             {
                 returnFromCamera = 0;
@@ -272,18 +351,20 @@ namespace Crash.Helper.Memory.Camera
                 catch (Win32Exception) { camera = nearest = 0; guards = new List<RuntimeGuard>(binding); }
                 catch (InvalidOperationException) { camera = nearest = 0; guards = new List<RuntimeGuard>(binding); }
             }
-            if (!memory.Matches(guards)) return;
+            if (!memory.Matches(guards)) return false;
             long first = header + 4096;
             long slot = first + SelectSlot(first, memory.Number(header), memory.Number(header + 8)) * 4096L;
             var bytes = new byte[4096]; BitConverter.GetBytes(epoch).CopyTo(bytes, 0);
-            bool controlling = actor != 0 && desired != null && !followSuspended;
+            bool controlling = !holding && actor != 0 && desired != null && !followSuspended;
             bool nativeOrbit = controlling && orbit && orbitPlayer != null && groups == 3;
             bool nativeFollow = controlling && followOffset != null && !nativeOrbit && (groups & 1) != 0;
-            BitConverter.GetBytes(controlling ? groups | (nativeOrbit ? 4 : nativeFollow ? 8 : 0) : 0).CopyTo(bytes, 8);
+            int mode = holding ? 3 : controlling ? groups | (nativeOrbit ? 4 : nativeFollow ? 8 : 0) : 0;
+            BitConverter.GetBytes(mode).CopyTo(bytes, 8);
             BitConverter.GetBytes(model).CopyTo(bytes, 16); BitConverter.GetBytes(actor).CopyTo(bytes, 24);
-            if (desired != null)
+            var pose = holding ? heldPose : desired;
+            if (pose != null)
             {
-                var payload = (float[])desired.Clone();
+                var payload = (float[])pose.Clone();
                 // The offset includes the orbit center height. Native code applies it
                 // to the actor's same-frame origin, so the center stays with the player.
                 if (nativeOrbit) for (int i = 0; i < 3; i++) payload[i] -= orbitPlayer[i] * scale;
@@ -306,8 +387,9 @@ namespace Crash.Helper.Memory.Camera
             foreach (var constant in new[] { new { Offset = 200, Value = 1f }, new { Offset = 204, Value = 0.5f }, new { Offset = 208, Value = 1f / 6 }, new { Offset = 212, Value = 1f / 24 }, new { Offset = 224, Value = 0.05f } })
                 BitConverter.GetBytes(constant.Value).CopyTo(bytes, constant.Offset);
             RuntimeCode.PackGuards(bytes, guards);
-            if (!memory.Matches(guards)) return;
+            if (!memory.Matches(guards)) return false;
             memory.Write(slot, bytes); memory.Write(header, BitConverter.GetBytes(slot));
+            return true;
         }
         private static void PackPose(byte[] bytes, int offset, float[] values)
         {
@@ -339,6 +421,9 @@ namespace Crash.Helper.Memory.Camera
         internal void Disable()
         {
             groups = 0; model = actor = 0; binding = null; desired = null; orbit = false;
+            holding = deathHold = followSuspended = false;
+            lastPose = heldPose = null;
+            lastFollowView = respawnView = null;
             returnPending = false;
             monitoredCamera = 0;
             Uninstall();

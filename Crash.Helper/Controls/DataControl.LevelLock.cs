@@ -69,7 +69,7 @@ namespace Crash.Helper.Controls
             return prefix + level;
         }
 
-        private static string GetLevelDisplayName(string level)
+        internal static string GetLevelDisplayName(string level)
         {
             string command = GetMapCommand(level);
             return LevelSelectorControl.Levels.FirstOrDefault(pair => string.Equals(pair.Value, command, StringComparison.OrdinalIgnoreCase)).Key ?? string.Empty;

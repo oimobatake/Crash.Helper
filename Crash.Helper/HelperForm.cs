@@ -57,7 +57,13 @@ namespace Crash.Helper
                 IsGameRunning = () => launchingGame || memory.IsProcessRunning,
                 CanRestart = () => levelRestart.CanRestart
             };
-            launchAvailabilityTimer.Tick += (s, e) => { if (!UpdateSuspended) { RefreshGameSession(); levelSelector.RefreshLaunchAvailability(); } };
+            launchAvailabilityTimer.Tick += (s, e) =>
+            {
+                if (UpdateSuspended) return;
+                RefreshLogContext();
+                RefreshGameSession();
+                levelSelector.RefreshLaunchAvailability();
+            };
             launchAvailabilityTimer.Start();
             Disposed += (s, e) => launchAvailabilityTimer.Dispose();
             levelSelector.SelectLevel(settings.StartupLevel);
@@ -169,11 +175,26 @@ namespace Crash.Helper
         private void RefreshLoading()
         {
             bool loading = memory.IsLoading;
+            string map = memory.CurrentLevel.Read();
+            RefreshLogContext(map, loading);
             if (UpdateSuspended) { updateLoadingSeen |= loading; return; }
             positionControl.SetLoading(loading);
             positionControl.SetFadeBlocked(FadeMemory.SuspendPositionFreeze(memory.PositionX.Process, memory.Profile));
-            cameraControl.SetLoading(loading);
-            cameraControl.SetPlayerDead(memory.IsDead);
+            cameraControl.SetGameState(loading, memory.IsDead, map);
+        }
+
+        private void RefreshLogContext(string map = null, bool? loading = null)
+        {
+            var profile = memory.ProcessHooked ? memory.Profile : null;
+            if (profile == null) { HelperLog.SetGameContext("Unknown", "Unknown", "Unknown"); return; }
+            map = map ?? memory.CurrentLevel.Read();
+            string stage = DataControl.GetLevelDisplayName(map);
+            if (string.IsNullOrEmpty(stage)) stage = string.IsNullOrEmpty(map) ? "Unknown" : map;
+            bool transitioning = string.IsNullOrEmpty(map) || (loading ?? memory.IsLoading) ||
+                LoadingMemory.Read(memory.LoadMap.Process, profile.Restart.StreamingIn) ||
+                LoadingMemory.Read(memory.LoadMap.Process, profile.Restart.StreamingOut);
+            HelperLog.SetGameContext(profile == GameMemoryProfile.Steam ? "Steam" : "Xbox (PC)", stage,
+                transitioning ? "Loading" : "In game");
         }
 
         private void ToggleAdvancedControls()
@@ -218,6 +239,7 @@ namespace Crash.Helper
         public void ApplyAvailability(bool helperEnabled, bool ready)
         {
             if (UpdateSuspended) return;
+            RefreshLogContext();
             RefreshGameSession();
             bool canConfigure = !levelLockCleanupPending && !levelLockCleanupComplete;
             ready = canConfigure && helperEnabled && ready && memory.IsSupportedVersion;
@@ -303,6 +325,7 @@ namespace Crash.Helper
             if (UpdateSuspended) return;
             if (!memory.HookProcess()) { processControl.OnUnhook(); return; }
             memory.Refresh();
+            if (!advancedAvailable) RefreshLogContext();
             try { levelRestart.Refresh(); }
             catch (Exception ex) { HelperLog.Error("Refresh level restart", ex); }
             levelSelector.RefreshRestartAvailability();

@@ -6,15 +6,17 @@ namespace Crash.Helper.Memory.Masks
 {
     internal sealed class MaskEventProfile
     {
-        internal readonly int Hook, Allocate, MakeVariant, Invoke, ReleaseVariant, Release, StopTimer;
+        internal readonly int DispatchCall, Allocate, MakeVariant, Invoke, ReleaseVariant, Release, StopTimer;
+        internal readonly byte[] DispatchOriginal;
         internal readonly int TimerHandleGetter, TimerRetain, TimerRemove, TimerStopWrapper;
         internal readonly int DeltaFieldOffset, DeltaStorageOffset;
 
-        internal MaskEventProfile(int hook, int allocate, int makeVariant, int invoke, int releaseVariant, int release,
+        internal MaskEventProfile(int dispatchCall, byte[] dispatchOriginal, int allocate, int makeVariant, int invoke, int releaseVariant, int release,
             int stopTimer = 0, int timerHandleGetter = 0, int timerRetain = 0, int timerRemove = 0, int timerStopWrapper = 0,
             int deltaFieldOffset = 0x38, int deltaStorageOffset = 0)
         {
-            Hook = hook; Allocate = allocate; MakeVariant = makeVariant; Invoke = invoke;
+            DispatchCall = dispatchCall; DispatchOriginal = dispatchOriginal;
+            Allocate = allocate; MakeVariant = makeVariant; Invoke = invoke;
             ReleaseVariant = releaseVariant; Release = release; StopTimer = stopTimer;
             TimerHandleGetter = timerHandleGetter; TimerRetain = timerRetain;
             TimerRemove = timerRemove; TimerStopWrapper = timerStopWrapper;
@@ -26,9 +28,6 @@ namespace Crash.Helper.Memory.Masks
     internal static class MaskCommandCode
     {
         internal const int GuardOffset = 0x100, GuardLimit = 72, MessageOffset = 0x800, VariantOffset = 0x820;
-        internal static readonly byte[] Original = { 0x48, 0x89, 0x5C, 0x24, 0x18 };
-        internal static byte[] Jump(long from, long to) { var result = new List<byte> { 0xE9 }; result.AddRange(BitConverter.GetBytes(checked((int)(to - from - 5)))); return result.ToArray(); }
-
         internal static byte[] Build(long cave, long data, long module, int thread, MaskEventProfile profile)
         {
             var code = new List<byte>(); var labels = new Dictionary<string, int>(); var branches = new List<Tuple<int, string>>();
@@ -136,7 +135,9 @@ namespace Crash.Helper.Memory.Masks
             label("restore");
             for (int i = 0; i < 6; i++) emit(new byte[] { 0xF3, 0x0F, 0x6F, (byte)(0x44 + i * 8), 0x24, (byte)(0x20 + i * 16) });
             emit(new byte[] { 0x48, 0x81, 0xC4, 0xA8, 0, 0, 0, 0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D });
-            emit(Original); emit(Jump(cave + code.Count, module + profile.Hook + Original.Length));
+            // Tail-call the original frame function with its arguments and caller's return address intact.
+            long original = module + profile.DispatchCall + 5 + BitConverter.ToInt32(profile.DispatchOriginal, 1);
+            emit(RuntimeCode.Jump(cave + code.Count, original));
             if (profile.StopTimer == 0)
             {
                 label("stopTimer");

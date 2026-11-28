@@ -249,6 +249,8 @@ namespace Crash.Helper.Memory.Position
         {
             if (engineMemory == null)
             {
+                if (LoadingMemory.Read(process, profile.Loading, moduleBase) ||
+                    Read(moduleBase + profile.CurrentLevel[0], 1)[0] == 0) return false;
                 engineMemory = new RuntimeMemory(process, profile);
                 try { enginePatch = new PositionCommandPatch(engineMemory); }
                 catch { engineMemory.Dispose(); engineMemory = null; throw; }

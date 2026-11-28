@@ -333,7 +333,7 @@ namespace Crash.Helper.Updates
             try
             {
                 File.AppendAllText(Path.Combine(Path.GetDirectoryName(package.TargetPath), "CrashHelper.log"),
-                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " Install update: " + error + Environment.NewLine);
+                    HelperLog.Format("Install update", error));
             }
             catch { }
         }

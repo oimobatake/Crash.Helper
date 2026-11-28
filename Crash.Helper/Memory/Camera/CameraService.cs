@@ -25,7 +25,7 @@ namespace Crash.Helper.Memory.Camera
         private Func<float[]> followSource;
         private float followScale = 1;
         private bool stopping, disposed, shutdownComplete;
-        private bool followMissing;
+        private bool followMissing, deathHold;
 
         internal CameraService()
         {
@@ -69,6 +69,17 @@ namespace Crash.Helper.Memory.Camera
             {
                 if (stopping || disposed || follow.Orbiting == enabled) return;
                 follow.SetOrbit(enabled);
+                motionChanged.Set();
+            }
+        }
+
+        internal void SetDeathHold(bool value)
+        {
+            lock (sync)
+            {
+                if (stopping || disposed || deathHold == value) return;
+                deathHold = value;
+                pendingMouseYaw = pendingMousePitch = 0;
                 motionChanged.Set();
             }
         }
@@ -119,7 +130,7 @@ namespace Crash.Helper.Memory.Camera
                     int[] input;
                     int version;
                     float xyz, rotation;
-                    bool pitch, moving, hasMouse;
+                    bool pitch, moving, hasMouse, hold;
                     Func<float[]> source;
                     float scale;
                     lock (sync)
@@ -132,8 +143,9 @@ namespace Crash.Helper.Memory.Camera
                         pitch = followPitch;
                         source = followSource;
                         scale = followScale;
+                        hold = deathHold;
                         hasMouse = pendingMouseYaw != 0 || pendingMousePitch != 0;
-                        moving = source != null || input.Any(value => value != 0) || hasMouse;
+                        moving = hold || source != null || input.Any(value => value != 0) || hasMouse;
                     }
                     if (!moving)
                     {
@@ -167,17 +179,18 @@ namespace Crash.Helper.Memory.Camera
                             bool apply;
                             double mouseYaw = 0, mousePitch = 0;
                             float[] player = null;
-                            if (source != null)
+                            if (source != null && !hold)
                             {
                                 try { player = source(); }
                                 catch (Exception ex) when (!ProcessNative.ExitedDuringAccess(patch.TargetProcess, ex))
                                 { HelperLog.Error("Read player position for camera follow", ex); }
                             }
                             bool missing = source != null && player == null;
-                            if (missing != followMissing) { follow.Reset(scale); followMissing = missing; }
+                            if (!hold && missing != followMissing) { follow.Reset(scale); followMissing = missing; }
                             lock (sync)
                             {
-                                apply = !stopping && active && version == generation && directions.SequenceEqual(input) && followSource == source && followScale == scale;
+                                apply = !stopping && active && version == generation && deathHold == hold &&
+                                    directions.SequenceEqual(input) && followSource == source && followScale == scale;
                                 if (apply)
                                 {
                                     mouseYaw = pendingMouseYaw; mousePitch = pendingMousePitch;
@@ -187,7 +200,12 @@ namespace Crash.Helper.Memory.Camera
                             now = clock.Elapsed.TotalSeconds;
                             double elapsed = now - previous;
                             previous = now;
-                            if (apply) patch.Move(input, xyz, rotation, elapsed, pitch, mouseYaw, mousePitch, source == null ? null : follow, player);
+                            if (apply)
+                            {
+                                patch.SetDeathHold(hold, source != null);
+                                if (hold) patch.ReadValues();
+                                else patch.Move(input, xyz, rotation, elapsed, pitch, mouseYaw, mousePitch, source == null ? null : follow, player);
+                            }
                             nextUpdate = now + 0.008;
                         }
                         catch (Exception ex)
@@ -283,8 +301,16 @@ namespace Crash.Helper.Memory.Camera
                 await gate.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    lock (sync) if (version != generation) return null;
-                    return active && !patch.HasExited ? patch.ReadValues() : null;
+                    bool hold, following;
+                    lock (sync)
+                    {
+                        if (version != generation) return null;
+                        hold = deathHold;
+                        following = followSource != null;
+                    }
+                    if (!active || patch.HasExited) return null;
+                    patch.SetDeathHold(hold, following);
+                    return patch.ReadValues();
                 }
                 catch (Exception ex) when (ProcessNative.ExitedDuringAccess(patch?.TargetProcess, ex)) { active = false; return null; }
                 finally { gate.Release(); }

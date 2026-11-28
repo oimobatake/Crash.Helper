@@ -28,6 +28,20 @@ namespace Crash.Helper.Memory.Camera
             internal State(float scale) { Scale = scale; }
         }
 
+        internal sealed class RespawnView
+        {
+            internal readonly float[] Offset;
+            internal readonly float? Yaw, Pitch;
+            internal readonly double OrbitYaw, OrbitPitch, Zoom;
+            internal bool IsOrbit => Offset == null;
+
+            internal RespawnView(float[] offset, float? yaw, float? pitch)
+            { Offset = offset; Yaw = yaw; Pitch = pitch; }
+
+            internal RespawnView(double yaw, double pitch, double zoom)
+            { OrbitYaw = yaw; OrbitPitch = pitch; Zoom = zoom; }
+        }
+
         private State state = new State(1);
         private volatile float deadzone, speed;
         private volatile bool orbit;
@@ -127,6 +141,51 @@ namespace Crash.Helper.Memory.Camera
                 var angles = orbitAngles;
                 return angles == null ? null : new[] { angles[0] * 180 / Math.PI, angles[1] * 180 / Math.PI };
             }
+        }
+
+        internal RespawnView CaptureRespawnView(float[] camera, float[] player, bool lockRotation)
+        {
+            var current = state;
+            if (orbit)
+                return current.Distance > 0 ? new RespawnView(current.OrbitYaw, current.OrbitPitch, current.Distance / current.Scale) : null;
+
+            var offset = new float[3];
+            for (int i = 0; i < offset.Length; i++) offset[i] = camera[i] - player[i] * current.Scale;
+            return new RespawnView(offset, lockRotation ? (float?)camera[3] : null, lockRotation ? (float?)camera[4] : null);
+        }
+
+        internal float[] RestoreRespawnView(RespawnView view, float[] camera, float[] target)
+        {
+            if (view.IsOrbit != orbit) return null;
+            var next = new State(state.Scale) { TrackedZ = target[2] };
+            var pose = (float[])camera.Clone();
+            if (view.IsOrbit)
+            {
+                next.Offset = new float[3];
+                next.OrbitYaw = next.RenderYaw = view.OrbitYaw;
+                next.OrbitPitch = next.RenderPitch = view.OrbitPitch;
+                next.Distance = next.RenderDistance = view.Zoom * next.Scale;
+                requestedAngles = null;
+                lock (stepSync) { stepYaw = stepPitch = stepDistance = 0; requestedDistance = double.NaN; }
+                orbitAngles = new[] { Wrap(next.OrbitYaw), Wrap(next.OrbitPitch) };
+                orbitDistance = (float)view.Zoom;
+
+                var offset = OrbitOffset(next.OrbitYaw, next.OrbitPitch, next.Distance);
+                pose[0] = (float)(target[0] * next.Scale + offset.X);
+                pose[1] = (float)(target[1] * next.Scale + offset.Y);
+                pose[2] = (float)(target[2] * next.Scale + offset.Z);
+                pose[3] = (float)next.OrbitYaw;
+                pose[4] = (float)next.OrbitPitch;
+            }
+            else
+            {
+                next.Offset = (float[])view.Offset.Clone();
+                for (int i = 0; i < next.Offset.Length; i++) pose[i] = target[i] * next.Scale + next.Offset[i];
+                pose[3] = view.Yaw ?? camera[3];
+                pose[4] = view.Pitch ?? camera[4];
+            }
+            state = next;
+            return pose;
         }
 
         // Converts the manual movement delta into the delta that moves toward the follow target.
@@ -234,13 +293,19 @@ namespace Crash.Helper.Memory.Camera
 
             // Interpolate on the orbit, not along a chord through its center. Position and
             // orientation come from one pose, keeping the player centered and the radius stable.
-            double cp = Math.Cos(pitch);
-            result[0] = (float)(target[0] - distance * cp * Math.Cos(yaw) - camera[0]);
-            result[1] = (float)(target[1] - distance * cp * Math.Sin(yaw) - camera[1]);
-            result[2] = (float)(target[2] + distance * Math.Sin(pitch) - camera[2]);
+            var offset = OrbitOffset(yaw, pitch, distance);
+            result[0] = (float)(target[0] + offset.X - camera[0]);
+            result[1] = (float)(target[1] + offset.Y - camera[1]);
+            result[2] = (float)(target[2] + offset.Z - camera[2]);
             result[3] = (float)(yaw - camera[3]);
             result[4] = (float)(pitch - camera[4]);
             return result;
+        }
+
+        private static (double X, double Y, double Z) OrbitOffset(double yaw, double pitch, double distance)
+        {
+            double horizontal = -distance * Math.Cos(pitch);
+            return (horizontal * Math.Cos(yaw), horizontal * Math.Sin(yaw), distance * Math.Sin(pitch));
         }
 
         private static double NearAngle(double angle, double reference) =>

@@ -162,8 +162,12 @@ namespace Crash.Helper.Memory.Masks
                 found.Add(name, value + 0x10);
                 Capture(variableGuards, valuesAddress + i); Capture(variableGuards, handlesAddress + i);
             }
-            countAddress = found["AkuAkuCount"]; invincibleAddress = found["AkuAkuInvincible"]; deadAddress = found["PlayerDied"];
-            damagedInvulnerableAddress = found["DamagedInvulnerable"];
+            if (!found.TryGetValue("AkuAkuCount", out long count) ||
+                !found.TryGetValue("AkuAkuInvincible", out long invincible) ||
+                !found.TryGetValue("PlayerDied", out long dead) ||
+                !found.TryGetValue("DamagedInvulnerable", out long damaged))
+                throw new MaskNotReadyException("The mask variables are still loading.");
+            countAddress = count; invincibleAddress = invincible; deadAddress = dead; damagedInvulnerableAddress = damaged;
         }
 
         private MaskBinding Discover()

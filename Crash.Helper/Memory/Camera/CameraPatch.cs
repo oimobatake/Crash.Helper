@@ -142,6 +142,8 @@ namespace Crash.Helper.Memory.Camera
             return ReadSnapshot(out address, out snapshot);
         }
 
+        internal void SetDeathHold(bool value, bool following) => owned?.SetDeathHold(value, following);
+
         private float[] ReadSnapshot(out long address, out byte[] snapshot)
         {
             address = 0;
@@ -188,6 +190,7 @@ namespace Crash.Helper.Memory.Camera
             if (IsPauseMenuOpen()) return;
             owned?.SetFollowAvailable(follow == null || player != null);
             if (follow != null && player == null) return;
+            if (follow != null && owned?.ResumeFollowIfPending(follow, player) == true) return;
             bool orbiting = follow != null && follow.Orbiting && freezePosition;
             owned?.SetOrbit(orbiting, player, follow?.Scale ?? 1);
             owned?.SetNativeFollow(null);
@@ -197,11 +200,14 @@ namespace Crash.Helper.Memory.Camera
                 if (orbiting)
                 {
                     var center = owned?.OrbitCenter(player) ?? player;
-                    return follow.Orbit(current, directions, xyzSpeed, rotationSpeed, seconds, mouseYaw, mousePitch, center);
+                    var orbitUpdate = follow.Orbit(current, directions, xyzSpeed, rotationSpeed, seconds, mouseYaw, mousePitch, center);
+                    owned?.RememberFollow(follow, current, player);
+                    return orbitUpdate;
                 }
                 var delta = CameraMovement.Delta(directions, xyzSpeed, rotationSpeed, seconds,
                     current[3], current[4], followPitch, mouseYaw, mousePitch);
                 if (follow == null || !freezePosition) return delta;
+                owned?.RememberFollow(follow, current, player);
                 var update = follow.Apply(current, delta, player, seconds);
                 owned?.SetNativeFollow(follow);
                 return update;
