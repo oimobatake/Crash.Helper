@@ -113,7 +113,7 @@ namespace Crash.Helper
                 }
                 if (names.Count > 0)
                 {
-                    AppendFunction(string.Join("+", names));
+                    AppendFunction(string.Join(" + ", names));
                 }
             }
 			

@@ -22,6 +22,7 @@ namespace Crash.Helper.Memory
         internal byte?[] LevelLockPattern { get; private set; }
         internal LevelRestartProfile Restart { get; private set; }
         internal SecretLaunchProfile LaunchSecret { get; private set; }
+        internal EnabledDisplayProfile EnabledDisplay { get; private set; }
         internal Camera.CameraMemoryProfile Camera { get; private set; }
         internal int PlayerManager { get; private set; }
         internal int CameraSystem { get; private set; }
@@ -38,6 +39,8 @@ namespace Crash.Helper.Memory
         internal static readonly GameMemoryProfile Steam = new GameMemoryProfile
         {
             Name = "Steam", ModuleSize = 30883840,
+            EnabledDisplay = new EnabledDisplayProfile(0x5b50a076, 0xAE25B5, 0xE04B30, 0xAE6050, 0xAE7530,
+                0xDF1100, 0xDCE730, 0xAF8A50, 0x16C6CF8),
             Fade = new[] { 0x01A8FEB8, 0x374 },
             Loading = new[] { 0x01A8FEB8, 0xA0, 0x22C },
             Camera = Memory.Camera.CameraMemoryProfile.Steam,
@@ -78,6 +81,8 @@ namespace Crash.Helper.Memory
         internal static readonly GameMemoryProfile Xbox = new GameMemoryProfile
         {
             Name = "Xbox(PC)", ModuleSize = 30633984, RelativeScriptFields = true,
+            EnabledDisplay = new EnabledDisplayProfile(0x682e9dfa, 0xABB3C5, 0xDF6BA0, 0xABEAC0, 0xABFD20,
+                0xDDFD70, 0xDB9940, 0xAD0910, 0x16E2D48),
             Fade = new[] { 0x01AB7AE0, 0x374 },
             Loading = new[] { 0x01AB7AE0, 0xA0, 0x22C },
             Camera = Memory.Camera.CameraMemoryProfile.Xbox,

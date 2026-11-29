@@ -18,6 +18,15 @@ namespace Crash.Helper
     }
 
     [DataContract]
+    public enum EnabledDisplayPosition
+    {
+        [EnumMember] TopLeft,
+        [EnumMember] TopRight,
+        [EnumMember] BottomLeft,
+        [EnumMember] BottomRight
+    }
+
+    [DataContract]
     public sealed class HotkeyBinding
     {
         [DataMember] public uint Key { get; set; }
@@ -52,6 +61,7 @@ namespace Crash.Helper
         [DataMember] public bool AutoUpdate { get; set; } = true;
         [DataMember] public bool LevelImageEnabled { get; set; } = true;
         [DataMember] public string StartupLevel { get; set; } = DefaultStartupLevel;
+        [DataMember] public EnabledDisplayPosition EnabledDisplayPosition { get; set; }
         [DataMember] public bool AdvancedControlsEnabled { get; set; }
         [DataMember] public bool CameraMoveWithPitch { get; set; } = true;
         [DataMember] public bool CameraMouseControl { get; set; }
@@ -87,6 +97,7 @@ namespace Crash.Helper
             AutoUpdate = source.AutoUpdate;
             LevelImageEnabled = source.LevelImageEnabled;
             StartupLevel = source.StartupLevel;
+            EnabledDisplayPosition = source.EnabledDisplayPosition;
             CameraMoveWithPitch = source.CameraMoveWithPitch;
             CameraMouseControl = source.CameraMouseControl;
             CameraInvertMouseX = source.CameraInvertMouseX;
@@ -128,6 +139,8 @@ namespace Crash.Helper
                 if (!IsMovementValueValid(settings.CameraFollowSpeed)) settings.CameraFollowSpeed = DefaultCameraFollowSpeed;
                 if (string.IsNullOrWhiteSpace(settings.SteamPath)) settings.SteamPath = new HelperSettings().SteamPath;
                 if (settings.LaunchGameVersion != GameLaunchVersion.XboxPc) settings.LaunchGameVersion = GameLaunchVersion.Steam;
+                if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.EnabledDisplayPosition))
+                    settings.EnabledDisplayPosition = EnabledDisplayPosition.TopLeft;
                 return settings;
             }
         }

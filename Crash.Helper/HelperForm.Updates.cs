@@ -18,7 +18,7 @@ namespace Crash.Helper
             // Stop workers and restore injected instructions before showing a modal dialog.
             levelRestart.Stop();
             var tasks = new[] { dataControl.SuspendForUpdateAsync(), positionControl.SuspendForUpdateAsync(),
-                cameraControl.SuspendForUpdateAsync(), othersControl.SuspendForUpdateAsync() };
+                cameraControl.SuspendForUpdateAsync(), othersControl.SuspendForUpdateAsync(), enabledDisplay.StopAsync() };
             flowLayoutPanel.Enabled = false;
             // Observe loading without writing, so a completed load still clears old controls.
             if (advancedAvailable) loadingTimer.Start();

@@ -15,6 +15,7 @@ namespace Crash.Helper
         private readonly DataControl dataControl;
         private readonly LevelSelectorControl levelSelector;
         private readonly LevelRestart levelRestart;
+        private readonly EnabledDisplayService enabledDisplay = new EnabledDisplayService();
         private readonly PositionControl positionControl;
         private readonly CheckableGroupBox positionBox;
         private readonly OthersControl othersControl;
@@ -63,6 +64,7 @@ namespace Crash.Helper
                 RefreshLogContext();
                 RefreshGameSession();
                 levelSelector.RefreshLaunchAvailability();
+                if (!helperActive && !UpdateClosePending) enabledDisplay.Refresh(null, null, settings.EnabledDisplayPosition);
             };
             launchAvailabilityTimer.Start();
             Disposed += (s, e) => launchAvailabilityTimer.Dispose();
@@ -252,6 +254,8 @@ namespace Crash.Helper
                 catch (Exception ex) { HelperLog.Error("Stop level restart", ex); }
             }
             dataControl.Enabled = ready;
+            if (!helperEnabled && helperActive && !processControl.WaitingForLaunch)
+                dataControl.CancelPendingSecret();
             bool advancedReady = ready && settings.AdvancedControlsEnabled;
             advancedAvailable = advancedReady;
             positionControl.SetAvailability(advancedReady);
@@ -272,6 +276,7 @@ namespace Crash.Helper
             advancedButton.Enabled = canConfigure;
             hotkeyManager.SetReady(ready);
             RefreshCameraInput();
+            enabledDisplay.Refresh(ready ? memory.LoadMap.Process : null, ready ? memory.Profile : null, settings.EnabledDisplayPosition);
             if (ready) { RefreshLoading(); loadingTimer.Start(); }
             else loadingTimer.Stop();
             if (ready) refreshTimer.Start();
@@ -329,6 +334,7 @@ namespace Crash.Helper
             if (UpdateSuspended) return;
             if (!memory.HookProcess()) { processControl.OnUnhook(); return; }
             memory.Refresh();
+            enabledDisplay.Refresh(memory.LoadMap.Process, memory.Profile, settings.EnabledDisplayPosition);
             try { levelRestart.Refresh(); }
             catch (Exception ex) { HelperLog.Error("Refresh level restart", ex); }
             levelSelector.RefreshRestartAvailability();
@@ -347,7 +353,7 @@ namespace Crash.Helper
                 try
                 {
                     levelRestart.Dispose();
-                    await System.Threading.Tasks.Task.WhenAll(othersControl.ShutdownAsync(), cameraControl.ShutdownAsync(), positionControl.ShutdownAsync(), dataControl.ShutdownLevelLockAsync(), dataControl.ShutdownMasksAsync());
+                    await System.Threading.Tasks.Task.WhenAll(othersControl.ShutdownAsync(), cameraControl.ShutdownAsync(), positionControl.ShutdownAsync(), dataControl.ShutdownLevelLockAsync(), dataControl.ShutdownMasksAsync(), enabledDisplay.StopAsync());
                     levelLockCleanupComplete = true;
                 }
                 catch (Exception ex)

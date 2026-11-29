@@ -62,6 +62,7 @@ namespace Crash.Helper.Controls
         }
 
         public bool HelperEnabled => helperCheckbox.Checked;
+        internal bool WaitingForLaunch => reenableHelperAfterLaunch;
 
         public void Rescan(bool skipFirstCheck = false)
 		{

@@ -70,6 +70,14 @@ namespace Crash.Helper
             startupLevel.Enter += (s, e) => manager.SetEditing(true);
             startupLevel.Leave += (s, e) => manager.SetEditing(false);
             layout.Controls.Add(startupLevel);
+            layout.Controls.Add(new Label { Text = "Enabled display position", AutoSize = true });
+            var displayPosition = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
+            displayPosition.Items.AddRange(new[] { "Top left", "Top right", "Bottom left", "Bottom right" });
+            displayPosition.SelectedIndex = (int)draft.EnabledDisplayPosition;
+            displayPosition.SelectedIndexChanged += (s, e) => draft.EnabledDisplayPosition = (EnabledDisplayPosition)displayPosition.SelectedIndex;
+            displayPosition.Enter += (s, e) => manager.SetEditing(true);
+            displayPosition.Leave += (s, e) => manager.SetEditing(false);
+            layout.Controls.Add(displayPosition);
             var levelImage = new CheckBox { Text = "Level Image", AutoSize = true, Checked = draft.LevelImageEnabled };
             levelImage.CheckedChanged += (s, e) => draft.LevelImageEnabled = levelImage.Checked;
             layout.Controls.Add(levelImage);
