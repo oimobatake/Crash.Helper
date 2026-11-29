@@ -40,8 +40,6 @@ namespace Crash.Helper.Controls
 
             memory.Lives.OnValueChange += OnLivesChange;
             memory.Masks.OnValueChange += OnMasksChange;
-            memory.LoadMap.OnValueChange += OnLoadMapChanged;
-            memory.CurrentLevel.OnValueChange += OnCurrentLevelChanged;
             //memory.Restart.OnValueChange += OnRestartChange;
 
             InitializeComponent();
@@ -253,7 +251,8 @@ namespace Crash.Helper.Controls
         internal void RefreshGameSession()
         {
             if (memory == null || memory.ProcessHooked) return;
-            observedLevel = null;
+            currentLevelMap = lastLoadedMap = null;
+            nowMapLabels.Text = "-";
             // Only an exited game clears selections; temporarily disabling the helper preserves them.
             freezeLivesCheckbox.Checked = false;
             freezeMasksCheckbox.Checked = false;
@@ -276,7 +275,6 @@ namespace Crash.Helper.Controls
 
                 RefreshLives(resumingUpdate && freezeLivesCheckbox.Checked ? storedLives : -1);
                 RefreshMasks();
-                RefreshLevelDisplay();
 
                 if (freezeLivesCheckbox.Checked)
                 {
@@ -292,7 +290,7 @@ namespace Crash.Helper.Controls
                 damageMaskformCheckbox.Enabled = freezeMasksCheckbox.Checked;
                 if (freezeMapEnabled && !string.IsNullOrEmpty(storedMap))
                 {
-                    SetMapLock(storedMap, GetLevelDisplayName(storedMap));
+                    SetMapLock(storedMap);
                 }
 
                 /*
@@ -339,6 +337,7 @@ namespace Crash.Helper.Controls
         internal async Task SuspendForUpdateAsync()
         {
             updateSuspended = true;
+            SetMaskLoading(false);
             launchSecret.Stop();
             ++levelLockRevision;
             mapLockActive = false;

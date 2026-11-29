@@ -11,6 +11,8 @@ namespace Crash.Helper.Controls
         private readonly MaskService maskEvents = new MaskService();
         private readonly System.Windows.Forms.Timer maskStatusTimer = new System.Windows.Forms.Timer { Interval = 16 };
         private int storedMasks;
+        private bool editingStartingMasks;
+        private int? startingMasks;
 
         private void InitializeMasks()
         {
@@ -22,10 +24,21 @@ namespace Crash.Helper.Controls
             bool active = Enabled && !updateSuspended && memory?.Profile?.MaskEvents != null && memory.ProcessHooked;
             maskEvents.Configure(active ? memory.Masks.Process : null, freezeMasksCheckbox.Checked,
                 storedMasks, damageMaskformCheckbox.Checked);
+            SetMaskLoading(active && memory.IsLevelLoading);
             if (active) maskStatusTimer.Start(); else maskStatusTimer.Stop();
         }
 
         internal Task ShutdownMasksAsync() { maskStatusTimer.Stop(); return maskEvents.StopAsync(); }
+
+        internal void SetMaskLoading(bool loading)
+        {
+            loading = loading && Enabled && !updateSuspended && memory?.Profile?.MaskEvents != null;
+            if (editingStartingMasks == loading) return;
+            editingStartingMasks = loading;
+            startingMasks = null;
+            maskEvents.SetLevelLoading(loading);
+            RefreshEventMaskUi();
+        }
 
         public int StoredMasks
         {
@@ -84,7 +97,18 @@ namespace Crash.Helper.Controls
 
         public void ChangeMasks(int amount)
         {
-            if (memory == null || !Enabled || updateSuspended || !memory.ProcessHooked || MaskInputBlocked) return;
+            if (memory == null || !Enabled || updateSuspended || !memory.ProcessHooked) return;
+            SetMaskLoading(memory.IsLevelLoading);
+            if (editingStartingMasks)
+            {
+                int count = (int)Math.Max(0L, Math.Min(3L, (long)startingMasks.GetValueOrDefault() + amount));
+                if (count == startingMasks) return;
+                startingMasks = count;
+                maskEvents.SetStartingCount(count);
+                RefreshEventMaskUi();
+                return;
+            }
+            if (MaskInputBlocked) return;
 
             if (freezeMasksCheckbox.Checked && !damageMaskformCheckbox.Checked)
                 StoredMasks = (int)Math.Max(0L, Math.Min(3L, (long)storedMasks + amount));
@@ -100,10 +124,18 @@ namespace Crash.Helper.Controls
 
         private void RefreshEventMaskUi()
         {
-            var state = maskEvents.Latest;
-            int masks = state.Binding != null ? maskEvents.DisplayCount : memory?.Masks.Read() ?? 0;
             SafeAction(() =>
             {
+                if (editingStartingMasks)
+                {
+                    masksLabel.Text = "Masks: " + (startingMasks?.ToString() ?? "-");
+                    masksLabel.ForeColor = Color.Black;
+                    masksDownButton.Enabled = startingMasks != 0;
+                    masksUpButton.Enabled = startingMasks != 3;
+                    return;
+                }
+                var state = maskEvents.Latest;
+                int masks = state.Binding != null ? maskEvents.DisplayCount : memory?.Masks.Read() ?? 0;
                 masksLabel.Text = "Masks: " + masks;
                 masksLabel.ForeColor = freezeMasksCheckbox.Checked
                     ? (state.Dead ? SystemColors.GrayText : Color.DodgerBlue)

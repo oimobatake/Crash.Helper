@@ -79,6 +79,7 @@ namespace Crash.Helper
             hotkeyManager = new HotkeyManager(HelperHotkeyActions.Create(memory, dataControl, levelSelector, positionControl, cameraControl, othersControl), settings,
                 () => memory.ProcessHooked, action => { if (!IsDisposed && IsHandleCreated) BeginInvoke(action); },
                 () => ForegroundApplication.IsGameOrHelper(memory.LoadMap.Process));
+            hotkeyManager.AdvancedControlsEnabled = () => advancedAvailable;
             hotkeyManager.AdvancedInputBlocked = () => LoadingMemory.Read(memory.LoadMap.Process, memory.Profile?.Camera?.PauseMenu);
             hotkeyManager.CombinedActions = cameraControl.HandleCombinedHotkeys;
             cameraControl.EditingChanged += hotkeyManager.SetEditing;
@@ -158,9 +159,9 @@ namespace Crash.Helper
         private void RefreshCameraInput()
         {
             cameraControl.ApplySettings(settings, hotkeyManager.Hotkeys);
-            cameraControl.SetInputEnabled(hotkeyManager.CanUseCameraInput);
+            cameraControl.SetInputEnabled(hotkeyManager.CanUseAdvancedInput);
             positionControl.ApplySettings(settings, cameraControl.GetViewOrientation);
-            positionControl.SetInputEnabled(hotkeyManager.CanUseCameraInput);
+            positionControl.SetInputEnabled(hotkeyManager.CanUseAdvancedInput);
         }
 
         private void RefreshAdvancedGroups()
@@ -174,13 +175,17 @@ namespace Crash.Helper
 
         private void RefreshLoading()
         {
-            bool loading = memory.IsLoading;
+            bool loading = memory.IsLevelLoading;
             string map = memory.CurrentLevel.Read();
             RefreshLogContext(map, loading);
             if (UpdateSuspended) { updateLoadingSeen |= loading; return; }
-            positionControl.SetLoading(loading);
+            dataControl.SetMaskLoading(loading);
+            dataControl.RefreshCurrentLevel(map, loading);
+            if (!advancedAvailable) return;
+            bool loadingScreen = memory.IsLoading;
+            positionControl.SetLoading(loadingScreen);
             positionControl.SetFadeBlocked(FadeMemory.SuspendPositionFreeze(memory.PositionX.Process, memory.Profile));
-            cameraControl.SetGameState(loading, memory.IsDead, map);
+            cameraControl.SetGameState(loadingScreen, memory.IsDead, map);
         }
 
         private void RefreshLogContext(string map = null, bool? loading = null)
@@ -190,9 +195,7 @@ namespace Crash.Helper
             map = map ?? memory.CurrentLevel.Read();
             string stage = DataControl.GetLevelDisplayName(map);
             if (string.IsNullOrEmpty(stage)) stage = string.IsNullOrEmpty(map) ? "Unknown" : map;
-            bool transitioning = string.IsNullOrEmpty(map) || (loading ?? memory.IsLoading) ||
-                LoadingMemory.Read(memory.LoadMap.Process, profile.Restart.StreamingIn) ||
-                LoadingMemory.Read(memory.LoadMap.Process, profile.Restart.StreamingOut);
+            bool transitioning = string.IsNullOrEmpty(map) || (loading ?? memory.IsLevelLoading);
             HelperLog.SetGameContext(profile == GameMemoryProfile.Steam ? "Steam" : "Xbox (PC)", stage,
                 transitioning ? "Loading" : "In game");
         }
@@ -250,8 +253,6 @@ namespace Crash.Helper
             }
             dataControl.Enabled = ready;
             bool advancedReady = ready && settings.AdvancedControlsEnabled;
-            if (advancedReady) { RefreshLoading(); loadingTimer.Start(); }
-            else loadingTimer.Stop();
             advancedAvailable = advancedReady;
             positionControl.SetAvailability(advancedReady);
             cameraControl.SetAvailability(advancedReady ? memory.LoadMap.Process : null, advancedReady ? memory.Profile?.Camera : null);
@@ -261,7 +262,7 @@ namespace Crash.Helper
                 positionControl.SetGroupEnabled(helperEnabled);
                 cameraControl.SetGroupEnabled(helperEnabled);
             }
-            positionControl.RefreshValues();
+            if (advancedReady) positionControl.RefreshValues();
             RefreshAdvancedGroups();
             othersControl.SetAvailability(ready ? memory.LoadMap.Process : null, ready ? memory.Profile : null);
             if (!helperEnabled) othersControl.ResetInstantRespawn();
@@ -270,6 +271,9 @@ namespace Crash.Helper
             settingsButton.Enabled = canConfigure;
             advancedButton.Enabled = canConfigure;
             hotkeyManager.SetReady(ready);
+            RefreshCameraInput();
+            if (ready) { RefreshLoading(); loadingTimer.Start(); }
+            else loadingTimer.Stop();
             if (ready) refreshTimer.Start();
             else refreshTimer.Stop();
         }
@@ -325,11 +329,10 @@ namespace Crash.Helper
             if (UpdateSuspended) return;
             if (!memory.HookProcess()) { processControl.OnUnhook(); return; }
             memory.Refresh();
-            if (!advancedAvailable) RefreshLogContext();
             try { levelRestart.Refresh(); }
             catch (Exception ex) { HelperLog.Error("Refresh level restart", ex); }
             levelSelector.RefreshRestartAvailability();
-            positionControl.RefreshValues();
+            if (advancedAvailable) positionControl.RefreshValues();
         }
 
         private async void HelperForm_FormClosing(object sender, FormClosingEventArgs e)

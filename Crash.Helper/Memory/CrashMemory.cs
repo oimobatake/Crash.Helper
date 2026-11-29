@@ -10,6 +10,7 @@ namespace Crash.Helper.Memory
 {
 	public class CrashMemory : GameMemory
 	{
+        private bool versionProbed;
 		public CrashMemory() : base("CrashBandicootNSaneTrilogy")
 		{
 			PositionX = new GamePointer<float>(GameMemoryProfile.Steam.Position[0]);
@@ -37,15 +38,25 @@ namespace Crash.Helper.Memory
         public string VersionName => Profile?.Name ?? "Unknown";
         public bool IsSupportedVersion => Profile != null;
         internal bool IsLoading => Profile == null || LoadingMemory.Read(LoadMap.Process, Profile.Loading);
+        internal bool IsLevelLoading => IsLoading || Profile?.Restart == null ||
+            LoadingMemory.Read(LoadMap.Process, Profile.Restart.StreamingIn) ||
+            LoadingMemory.Read(LoadMap.Process, Profile.Restart.StreamingOut);
         internal bool IsDead => Profile == null || LoadingMemory.Read(Masks.Process, Profile.DeathFlag);
 		//public GamePointer<byte> Restart { get; }
 
         protected override void OnHook(Process process)
         {
-            GameMemoryProfile profile = null;
-            try { profile = GameMemoryProfile.FromModuleSize(process.MainModule.ModuleMemorySize); }
-            catch (Exception ex) { Trace.WriteLine("[Version] " + ex.Message); }
-            ApplyProfile(process, profile);
+            int moduleSize;
+            try { moduleSize = process.MainModule.ModuleMemorySize; }
+            catch (Exception ex) { Trace.WriteLine("[Version] " + ex.Message); return; }
+            ApplyProfile(process, GameMemoryProfile.FromModuleSize(moduleSize));
+            versionProbed = true;
+        }
+
+        internal bool RefreshVersion()
+        {
+            if (ProcessHooked && !versionProbed) OnHook(AttachedProcess);
+            return versionProbed;
         }
 
         internal void ApplyProfile(Process process, GameMemoryProfile profile)
@@ -67,6 +78,7 @@ namespace Crash.Helper.Memory
 
         protected override void OnUnhook()
 		{
+            versionProbed = false;
             Profile = null;
 			PositionX.Process = null;
             PositionY.Process = null;

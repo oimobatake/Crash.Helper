@@ -72,16 +72,22 @@ namespace Crash.Helper.Memory.Masks
         }
         private void WriteCode(long address, byte[] bytes)
             => ProcessNative.WriteCode(memory.Handle, address, bytes, "mask");
-        internal void Send(MaskSnapshot snapshot, int direction)
+        internal void Send(MaskSnapshot snapshot, int direction, bool starting = false)
         {
-            Submit(snapshot, direction > 0 ? 0 : 1, direction);
+            Submit(snapshot, direction > 0 ? 0 : 1, direction, starting);
         }
 
         internal void Restore(MaskSnapshot snapshot) { Submit(snapshot, 2, 1); }
-        private void Submit(MaskSnapshot snapshot, int action, int direction)
+        private void Submit(MaskSnapshot snapshot, int action, int direction, bool starting = false)
         {
             if (Pending) throw new InvalidOperationException("A mask event is already in flight.");
             var guards = memory.CommandGuards(snapshot).Concat(new[] { new MaskGuard(snapshot.InvincibleAddress, snapshot.Invincible ? 1 : 0, 1) }).ToArray();
+            if (starting)
+            {
+                var loadGuards = memory.StartingCountGuards();
+                if (loadGuards == null) return;
+                guards = guards.Concat(loadGuards).ToArray();
+            }
             if (snapshot.Minimum < 0 || snapshot.Minimum > 3) throw new InvalidOperationException("Invalid mask assist minimum.");
             guards = guards.Concat(new[] { new MaskGuard(snapshot.Binding.MinimumAddress, snapshot.Minimum, 4) }).ToArray();
             if (action == 2) guards = guards.Concat(new[] { new MaskGuard(snapshot.Binding.RuntimeStateAddress, unchecked((uint)snapshot.RuntimeState), 4) }).ToArray();

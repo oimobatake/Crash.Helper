@@ -353,6 +353,17 @@ namespace Crash.Helper.Memory.Masks
         internal IEnumerable<MaskGuard> CommandGuards(MaskSnapshot state) => state.Binding.Guards.Concat(variableGuards)
             .Concat(new[] { new MaskGuard(state.CountAddress, state.Count, 4), new MaskGuard(deadAddress, 0, 1),
                 new MaskGuard(state.DamagedInvulnerableAddress, state.DamagedInvulnerable ? 1 : 0, 1) });
+
+        internal MaskGuard[] StartingCountGuards()
+        {
+            var restart = Profile.Restart;
+            long pointerAddress = Base + restart.StreamingManager;
+            long streaming = Number(pointerAddress);
+            if (streaming == 0) return null;
+            return new[] { new MaskGuard(pointerAddress, streaming), new MaskGuard(streaming + restart.StreamingIn[1], 0, 1),
+                new MaskGuard(streaming + restart.StreamingOut[1], 0, 1) };
+        }
+
         public void Dispose() { ProcessNative.CloseHandle(Handle); Process.Dispose(); }
     }
 }

@@ -53,28 +53,31 @@ namespace Crash.Helper.Memory
             if (!Pending) return;
             try
             {
-                if (age.ElapsedMilliseconds >= 60000 || (memory != null && (memory.Process.HasExited || process?.Id != memory.Process.Id)))
+                long elapsed = age.ElapsedMilliseconds;
+                if (elapsed >= 60000 || (memory != null && (memory.Process.HasExited || (process != null && process.Id != memory.Process.Id))))
                 {
                     Stop();
                     return;
                 }
                 if (process == null || profile != targetProfile) return;
-                if (redirect == null && age.ElapsedMilliseconds >= nextLookup)
+                if (redirect == null && elapsed >= nextLookup)
                 {
-                    nextLookup = age.ElapsedMilliseconds + 100;
+                    nextLookup = elapsed + 25;
                     if (memory == null) memory = new RuntimeMemory(process, profile);
-                    if (memory.Read(memory.Base + profile.Restart.MainUpdate, profile.Restart.UpdateEntry.Length)
-                        .SequenceEqual(profile.Restart.UpdateEntry))
-                        Install();
+                    TryInstall();
                 }
 
-                if (redirect == null) return;
-                if (memory.Number(pending, 4) == 0) { Stop(); return; }
+                if (redirect != null && memory.Number(pending, 4) == 0) { Stop(); return; }
 
                 // Some maps never ask for an alternate entrance. Leave time for their startup scripts to run.
                 if (loading || !string.Equals(currentMap, map, StringComparison.OrdinalIgnoreCase)) readySince = -1;
-                else if (readySince < 0) readySince = age.ElapsedMilliseconds;
-                else if (age.ElapsedMilliseconds - readySince >= 4000) Stop();
+                else if (readySince < 0) readySince = elapsed;
+                else if (elapsed - readySince >= 4000)
+                {
+                    if (redirect == null)
+                        HelperLog.Error("Apply launch Secret level", new InvalidOperationException("The Secret level getter did not become ready during startup."));
+                    Stop();
+                }
             }
             catch (Exception ex)
             {
@@ -83,24 +86,32 @@ namespace Crash.Helper.Memory
             }
         }
 
-        private void Install()
+        private bool MatchesCode(long address, byte[] expected)
+        {
+            var bytes = new byte[expected.Length];
+            return ProcessNative.ReadProcessMemory(memory.Handle, new IntPtr(address), bytes, (UIntPtr)bytes.Length, out var count) &&
+                count.ToUInt64() == (ulong)bytes.Length && bytes.SequenceEqual(expected);
+        }
+
+        private void TryInstall()
         {
             var getter = memory.Profile.LaunchSecret;
             site = memory.Base + getter.CopyCall;
             long setup = site + 5 - getter.GetterSetupAndCall.Length;
-            memory.Require(setup, getter.GetterSetupAndCall);
+            // The main update can be ready while the getter's own code is still being initialized.
+            if (!MatchesCode(setup, getter.GetterSetupAndCall)) return;
             original = getter.GetterSetupAndCall.Skip(getter.GetterSetupAndCall.Length - 5).ToArray();
             long copy = site + 5 + BitConverter.ToInt32(original, 1);
-            memory.Require(copy, VariantCopyEntry);
-            long cave = memory.Allocate(site);
-            pending = cave + 4096;
-            memory.Write(cave, Build(cave, pending, memory.Base, memory.Profile, copy, map, value));
-            memory.Protect(cave);
-            var callRedirect = RuntimeCode.Jump(site, cave);
-            callRedirect[0] = 0xE8;
+            if (!MatchesCode(copy, VariantCopyEntry)) return;
             memory.WhilePaused(() =>
             {
-                memory.Require(site, original);
+                if (!MatchesCode(setup, getter.GetterSetupAndCall) || !MatchesCode(copy, VariantCopyEntry)) return;
+                long cave = memory.Allocate(site);
+                pending = cave + 4096;
+                memory.Write(cave, Build(cave, pending, memory.Base, memory.Profile, copy, map, value));
+                memory.Protect(cave);
+                var callRedirect = RuntimeCode.Jump(site, cave);
+                callRedirect[0] = 0xE8;
                 memory.Write(pending, BitConverter.GetBytes(1));
                 redirect = callRedirect;
                 memory.WriteCode(site, redirect);

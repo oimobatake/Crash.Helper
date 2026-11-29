@@ -22,7 +22,7 @@ namespace Crash.Helper
             $"[Crash Helper={HelperVersion} | {gameContext}] {operation}: {error}";
 
         private static string FormatLine(string message) =>
-            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}" + Environment.NewLine;
+            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}" + Environment.NewLine + Environment.NewLine;
 
         internal static string Format(string operation, Exception error)
         {

@@ -13,10 +13,10 @@ namespace Crash.Helper.Controls
         private readonly LevelLockService levelLock = new LevelLockService();
         private int levelLockRevision;
         private Task levelLockShutdown;
-        private bool showCurrentLevel;
         private bool mapLockActive;
         private ComboBox levelList;
-        private string observedLevel;
+        private string currentLevelMap;
+        private string lastLoadedMap;
         internal event EventHandler<string> CurrentLevelChanged;
 
         private async void ClearLevelLockForExitedGame()
@@ -26,8 +26,7 @@ namespace Crash.Helper.Controls
             freezeMapEnabled = false;
             mapLockActive = false;
             storedMap = null;
-            showCurrentLevel = true;
-            ShowMapLock("-", false, Color.Black);
+            ShowMapLock(false, Color.Black);
             MapLockChanged?.Invoke(this, null);
             if (levelLockShutdown != null) return;
             try { await levelLock.SetAsync(null, null); }
@@ -75,17 +74,18 @@ namespace Crash.Helper.Controls
             return LevelSelectorControl.Levels.FirstOrDefault(pair => string.Equals(pair.Value, command, StringComparison.OrdinalIgnoreCase)).Key ?? string.Empty;
         }
 
-        private void OnCurrentLevelChanged(string oldValue, string newValue)
+        internal void RefreshCurrentLevel(string level, bool loading)
         {
-            SafeAction(() =>
+            if (!Enabled || !memory.ProcessHooked || string.IsNullOrWhiteSpace(level)) return;
+            if (!string.Equals(currentLevelMap, level, StringComparison.OrdinalIgnoreCase))
             {
-                RefreshLevelDisplay();
-                if (!Enabled || !memory.ProcessHooked || memory.Profile?.Restart == null) return;
-                string command = GetMapCommand(newValue);
-                if (command.Length == 0 || string.Equals(observedLevel, command, StringComparison.OrdinalIgnoreCase)) return;
-                observedLevel = command;
-                CurrentLevelChanged?.Invoke(this, GetLevelDisplayName(command));
-            });
+                currentLevelMap = level;
+                if (!freezeMapEnabled) ShowLevelName(level);
+            }
+
+            if (loading || string.Equals(lastLoadedMap, level, StringComparison.OrdinalIgnoreCase)) return;
+            lastLoadedMap = level;
+            if (!freezeMapEnabled) CurrentLevelChanged?.Invoke(this, GetLevelDisplayName(level));
         }
 
         private void OnLevelLockCheckedChanged(object sender, EventArgs e)
@@ -98,58 +98,33 @@ namespace Crash.Helper.Controls
         internal void LockSelectedLevel()
         {
             var level = levelList?.SelectedItem as string ?? string.Empty;
-            if (LevelSelectorControl.Levels.TryGetValue(level, out var map)) SetMapLock(map, level);
-            else if (!freezeMapEnabled) ShowMapLock(nowMapLabels.Text, false, Color.Black);
+            if (LevelSelectorControl.Levels.TryGetValue(level, out var map)) SetMapLock(map);
+            else if (!freezeMapEnabled) ShowMapLock(false, Color.Black);
         }
 
         internal void ToggleLevelLock() { if (levelLockCheckbox.Enabled) levelLockCheckbox.Checked = !levelLockCheckbox.Checked; }
 
-        private void OnLoadMapChanged(string oldValue, string newValue)
-        {
-            SafeAction(() =>
-            {
-                if (memory == null || !Enabled || !memory.ProcessHooked) return;
-                if (!freezeMapEnabled)
-                {
-                    storedMap = newValue;
-                    // A new game-side command replaces the current-level display used after unlocking.
-                    showCurrentLevel = false;
-                }
-                RefreshLevelDisplay();
-            });
-        }
-
-        private void RefreshLevelDisplay()
-        {
-            if (memory == null || !Enabled || !memory.ProcessHooked) return;
-            string map = showCurrentLevel ? null : memory.LoadMap.Read();
-            if (string.IsNullOrWhiteSpace(map)) map = memory.CurrentLevel.Read();
-            else if (freezeMapEnabled) map = storedMap;
-            nowMapLabels.Text = GetLevelDisplayName(map);
-        }
-
-        public async void SetMapLock(string mapValue, string mapKey, bool startFreeze = true)
+        private async void SetMapLock(string mapValue)
         {
             if (levelLockShutdown != null || !Enabled || memory == null || !memory.ProcessHooked || !memory.IsSupportedVersion || string.IsNullOrEmpty(mapValue)) return;
             mapValue = GetMapCommand(mapValue);
             if (mapValue.Length == 0) return;
             int revision = ++levelLockRevision;
-            showCurrentLevel = false;
             storedMap = mapValue;
-            freezeMapEnabled = startFreeze;
+            freezeMapEnabled = true;
             mapLockActive = false;
-            ShowMapLock(mapKey, startFreeze, startFreeze ? Color.DarkGoldenrod : Color.Black);
+            ShowMapLock(true, Color.DarkGoldenrod);
             MapLockChanged?.Invoke(this, storedMap);
             var process = memory.LoadMap.Process;
             try
             {
-                await levelLock.SetAsync(startFreeze ? process : null, startFreeze ? mapValue : null);
+                await levelLock.SetAsync(process, mapValue);
                 if (revision != levelLockRevision || IsDisposed || levelLockShutdown != null || updateSuspended || !Enabled || !memory.ProcessHooked || process.HasExited || memory.LoadMap.Process?.Id != process.Id) return;
-                mapLockActive = startFreeze;
+                mapLockActive = true;
                 UpdateSecretLevel();
                 // Apply the selected map once; subsequent writes are intercepted inside the game.
                 memory.LoadMap.Write(mapValue);
-                ShowMapLock(mapKey, startFreeze, startFreeze ? Color.DodgerBlue : Color.Black);
+                ShowMapLock(true, Color.DodgerBlue);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -165,8 +140,7 @@ namespace Crash.Helper.Controls
             freezeMapEnabled = false;
             mapLockActive = false;
             storedMap = null;
-            showCurrentLevel = true;
-            ShowMapLock(GetLevelDisplayName(memory?.CurrentLevel.Read()), false, Color.Black);
+            ShowMapLock(false, Color.Black);
             MapLockChanged?.Invoke(this, null);
             if (levelLockShutdown != null) return;
             try { await levelLock.SetAsync(null, null); }
@@ -185,14 +159,20 @@ namespace Crash.Helper.Controls
             catch (Exception ex) { ReportLevelLockFailure(revision, ex); }
         }
 
-        private void ShowMapLock(string label, bool enabled, Color color)
+        private void ShowMapLock(bool enabled, Color color)
         {
-            nowMapLabels.Text = label;
+            ShowLevelName(enabled ? storedMap : currentLevelMap);
             nowMapLabels.ForeColor = color;
             suppressLevelLockCheckboxEvent = true;
             try { levelLockCheckbox.Checked = enabled; }
             finally { suppressLevelLockCheckboxEvent = false; }
             UpdateSecretLevel();
+        }
+
+        private void ShowLevelName(string map)
+        {
+            string displayName = GetLevelDisplayName(map);
+            nowMapLabels.Text = displayName.Length > 0 ? displayName : map ?? "-";
         }
 
         private void ReportLevelLockFailure(int revision, Exception error)
@@ -203,8 +183,7 @@ namespace Crash.Helper.Controls
             freezeMapEnabled = false;
             mapLockActive = false;
             storedMap = null;
-            showCurrentLevel = true;
-            ShowMapLock(GetLevelDisplayName(memory?.CurrentLevel.Read()), false, Color.Black);
+            ShowMapLock(false, Color.Black);
             MapLockChanged?.Invoke(this, null);
             System.Windows.Forms.MessageBox.Show(this, "Could not change level lock.\n" + error.Message,
                 "Level lock", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);

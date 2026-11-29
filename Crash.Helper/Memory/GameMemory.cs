@@ -22,6 +22,7 @@ namespace Crash.Helper.Memory
 		protected abstract void OnUnhook();
 
 		public bool ProcessHooked => process != null && !process.HasExited;
+        protected Process AttachedProcess => process;
 
         // Detect a running game even when Helper enabled is off, without attaching to it.
         internal bool IsProcessRunning

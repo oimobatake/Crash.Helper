@@ -41,12 +41,16 @@ namespace Crash.Helper.Input
         public IReadOnlyList<Hotkey> Hotkeys { get; }
         public string Status { get; private set; }
         public bool IsActive { get; private set; }
-        internal bool CanUseCameraInput => !disposed && ready && !editing && Enabled && gameAvailable() && foregroundAllowed();
+        private bool CanUseHotkeys => !disposed && ready && !editing && Enabled && gameAvailable() && foregroundAllowed();
+        internal bool CanUseAdvancedInput => AdvancedControlsEnabled() && CanUseHotkeys;
+        internal Func<bool> AdvancedControlsEnabled { get; set; } = () => true;
         internal Func<bool> AdvancedInputBlocked { get; set; } = () => false;
         internal Func<Hotkey[], ISet<Hotkey>> CombinedActions { get; set; }
         private bool Allows(Hotkey action)
         {
-            if ((action.Group != "Position" && action.Group != "Camera") || !AdvancedInputBlocked()) return true;
+            if (action.Group != "Position" && action.Group != "Camera") return true;
+            if (!AdvancedControlsEnabled()) return false;
+            if (!AdvancedInputBlocked()) return true;
             // Checkbox toggles, saving, teleporting and input toggles remain available while paused.
             switch (action.Label)
             {
@@ -178,7 +182,7 @@ namespace Crash.Helper.Input
 
         private void OnKeyPressed(uint key, KeyModifiers modifiers)
         {
-            if (!IsActive || !CanUseCameraInput) return;
+            if (!IsActive || !CanUseHotkeys) return;
             Trigger(Hotkeys.Where(h => h.GetBindings().Any(binding => binding.Key != 0 && binding.Key == key && MatchesModifiers(binding, modifiers)) && Allows(h)).ToArray());
         }
 
@@ -205,7 +209,7 @@ namespace Crash.Helper.Input
                 PublishMovement();
                 if (heldActions.Count == 0) repeatTimer.Stop();
             }
-            if (pressed == 0 || !IsActive || !CanUseCameraInput) return;
+            if (pressed == 0 || !IsActive || !CanUseHotkeys) return;
             var matches = Hotkeys.Where(Allows).SelectMany(action => action.GetBindings()
                 .Where(binding => binding.Gamepad != 0 && (buttons & binding.Gamepad) == binding.Gamepad && (pressed & binding.Gamepad) != 0)
                 .Select(binding => new { Action = action, Mask = binding.Gamepad })).ToArray();
@@ -231,13 +235,13 @@ namespace Crash.Helper.Input
             // Memory operations run later on the UI thread, outside the keyboard hook.
             dispatch(() =>
             {
-                if (pendingGeneration != generation || !IsActive || !CanUseCameraInput) return;
+                if (pendingGeneration != generation || !IsActive || !CanUseHotkeys) return;
                 var actions = matches.Where(h => !h.CameraSpeedBoost && !h.PositionSpeedBoost &&
                     (!h.RepeatWhileHeld || (h.CameraAxis < 0 && h.PositionAxis < 0)) && Allows(h)).ToArray();
                 var handled = CombinedActions?.Invoke(actions);
                 foreach (var hotkey in actions)
                 {
-                    if (pendingGeneration != generation || !IsActive || !CanUseCameraInput) return;
+                    if (pendingGeneration != generation || !IsActive || !CanUseHotkeys) return;
                     if ((handled == null || !handled.Contains(hotkey)) && Allows(hotkey)) hotkey.Callback();
                 }
             });
@@ -252,7 +256,7 @@ namespace Crash.Helper.Input
 
         private void RepeatHeldActions()
         {
-            if (!IsActive || !CanUseCameraInput)
+            if (!IsActive || !CanUseHotkeys)
             {
                 heldActions.Clear();
                 PublishMovement();

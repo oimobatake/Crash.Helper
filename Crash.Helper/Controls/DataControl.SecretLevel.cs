@@ -152,9 +152,7 @@ namespace Crash.Helper.Controls
                 {
                     var process = canRead && Enabled ? memory.LoadMap.Process : null;
                     string map = process == null ? null : memory.CurrentLevel.Read();
-                    var restart = process == null ? null : memory.Profile.Restart;
-                    bool loading = restart == null || memory.IsLoading ||
-                        LoadingMemory.Read(process, restart.StreamingIn) || LoadingMemory.Read(process, restart.StreamingOut);
+                    bool loading = process == null || memory.IsLevelLoading;
                     launchSecret.Refresh(process, process == null ? null : memory.Profile, map, loading);
                 }
             }

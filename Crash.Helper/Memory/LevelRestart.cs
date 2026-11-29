@@ -41,15 +41,7 @@ namespace Crash.Helper.Memory
 
         internal bool CanRestart => game.ProcessHooked && game.Profile?.Restart != null && !requestAge.IsRunning && !IsLoading;
 
-        internal bool IsLoading
-        {
-            get
-            {
-                var restart = game.Profile?.Restart;
-                return restart == null || game.IsLoading || LoadingMemory.Read(game.LoadMap.Process, restart.StreamingIn) ||
-                    LoadingMemory.Read(game.LoadMap.Process, restart.StreamingOut);
-            }
-        }
+        internal bool IsLoading => game.IsLevelLoading;
 
         internal bool FullRestart(string command, int? secretLevel)
         {

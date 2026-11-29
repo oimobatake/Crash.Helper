@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Data;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -14,8 +15,8 @@ namespace Crash.Helper.Controls
 	public partial class ProcessControl : UserControl
 	{
 		private const int RetryTime = 10;
-		private const int LaunchConfirmIntervalMs = 1000;
-		private const int LaunchConfirmMaxAttempts = 60;
+		private const int LaunchConfirmIntervalMs = 100;
+		private const int LaunchConfirmTimeoutSeconds = 60;
 
 		private CrashMemory memory;
 		private HelperForm parent;
@@ -23,7 +24,7 @@ namespace Crash.Helper.Controls
 		private Timer launchConfirmTimer;
 
 		private int retryTimeRemaining;
-		private int launchConfirmAttempts;
+		private readonly Stopwatch launchConfirmAge = new Stopwatch();
 		private bool reenableHelperAfterLaunch;
 		private bool scanning;
 		private string filler;
@@ -68,6 +69,7 @@ namespace Crash.Helper.Controls
 			if (!helperCheckbox.Checked) { UpdateVersionLabel(); parent.ApplyAvailability(false, false); return; }
             if (!skipFirstCheck && memory.HookProcess())
 			{
+                memory.RefreshVersion();
 				processLabel.Text = "Process attached.";
 				processLabel.ForeColor = Color.ForestGreen;
                 if (memory.IsSupportedVersion) processTimer?.Stop();
@@ -141,7 +143,7 @@ namespace Crash.Helper.Controls
 				return;
 			}
 
-			launchConfirmAttempts = 0;
+			launchConfirmAge.Restart();
 			reenableHelperAfterLaunch = true;
 			helperCheckbox.Checked = false;
 			processLabel.Text = "Launching game... waiting for process.";
@@ -164,7 +166,7 @@ namespace Crash.Helper.Controls
 						return;
 					}
 
-					if (memory.HookProcess())
+					if (memory.HookProcess() && memory.RefreshVersion())
 					{
 						StopLaunchConfirm();
 						reenableHelperAfterLaunch = false;
@@ -172,8 +174,8 @@ namespace Crash.Helper.Controls
 						return;
 					}
 
-					launchConfirmAttempts++;
-					if (launchConfirmAttempts >= LaunchConfirmMaxAttempts)
+					int secondsLeft = LaunchConfirmTimeoutSeconds - (int)launchConfirmAge.Elapsed.TotalSeconds;
+					if (secondsLeft <= 0)
 					{
 						StopLaunchConfirm();
 						reenableHelperAfterLaunch = false;
@@ -182,7 +184,7 @@ namespace Crash.Helper.Controls
 					}
 					else
 					{
-						processLabel.Text = $"Waiting for game process... ({LaunchConfirmMaxAttempts - launchConfirmAttempts}s)";
+						processLabel.Text = $"Waiting for game process... ({secondsLeft}s)";
 					}
 				}
 				catch { }
