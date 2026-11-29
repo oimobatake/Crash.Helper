@@ -51,7 +51,7 @@ namespace Crash.Helper.Memory
         {
             if (memory.Number(memory.Base + memory.Number(memory.Base + 0x3c, 4) + 8, 4) != profile.Timestamp)
                 throw new NotSupportedException("Enabled display requires the inspected " + memory.Profile.Name + " build.");
-            memory.Require(site, original);
+            // Steam can expose its module before the game's render code is ready.
             gui = memory.Number(memory.Base + memory.Profile.Loading[0]);
             if (gui == 0) return false;
             context = memory.Number(gui + 0x30);
@@ -62,6 +62,8 @@ namespace Crash.Helper.Memory
             if (textManager == 0) return false;
             pool = memory.Number(textManager + 0x20);
             if (pool == 0) return false;
+
+            RequireOriginalCall();
             if (BitConverter.ToUInt16(memory.Read(pool + 0x38, 2), 0) != TextStride)
                 throw new NotSupportedException("Enabled display found an unexpected text pool layout.");
 
@@ -86,9 +88,9 @@ namespace Crash.Helper.Memory
             var jump = MakeCall(site, relay);
             memory.WhilePaused(() =>
             {
-                memory.Require(site, original);
                 if (!MatchesRenderer() ||
                     memory.Number(font.Source + (font.Index >= 0 ? 0x20 : 0x28)) != font.Address) return;
+                RequireOriginalCall();
                 redirect = jump;
                 try
                 {
@@ -104,6 +106,14 @@ namespace Crash.Helper.Memory
             if (redirect == null) FreeRelay();
             position = newPosition;
             return redirect != null;
+        }
+
+        private void RequireOriginalCall()
+        {
+            byte[] actual = memory.Read(site, original.Length);
+            if (!actual.SequenceEqual(original))
+                throw new InvalidOperationException($"Enabled display draw call at +0x{profile.Call:X} has changed. " +
+                    $"Expected {BitConverter.ToString(original)}, found {BitConverter.ToString(actual)}.");
         }
 
         private sealed class FontBinding

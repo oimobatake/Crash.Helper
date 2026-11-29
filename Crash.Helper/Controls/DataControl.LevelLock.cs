@@ -172,7 +172,7 @@ namespace Crash.Helper.Controls
         private void ShowLevelName(string map)
         {
             string displayName = GetLevelDisplayName(map);
-            nowMapLabels.Text = displayName.Length > 0 ? displayName : map ?? "-";
+            nowMapLabels.Text = levelList?.Items.Contains(displayName) == true ? displayName : "-";
         }
 
         private void ReportLevelLockFailure(int revision, Exception error)
