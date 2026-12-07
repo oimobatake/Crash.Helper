@@ -76,6 +76,13 @@ namespace Crash.Helper.Controls
         {
             if (memory == null || !memory.ProcessHooked) return;
 
+            int? startingCount = startingMasks ?? maskEvents.PendingStartingCount;
+            if (startingCount.HasValue)
+            {
+                SetMaskTarget(startingCount.Value);
+                return;
+            }
+
             var state = maskEvents.Latest;
             SetMaskTarget(state.Paused && state.CanConfigure ? maskEvents.DisplayCount : memory.Masks.Read());
         }
@@ -104,6 +111,7 @@ namespace Crash.Helper.Controls
                 int count = (int)Math.Max(0L, Math.Min(3L, (long)startingMasks.GetValueOrDefault() + amount));
                 if (count == startingMasks) return;
                 startingMasks = count;
+                if (freezeMasksCheckbox.Checked && !damageMaskformCheckbox.Checked) SetMaskTarget(count);
                 maskEvents.SetStartingCount(count);
                 RefreshEventMaskUi();
                 return;
@@ -129,7 +137,7 @@ namespace Crash.Helper.Controls
                 if (editingStartingMasks)
                 {
                     masksLabel.Text = "Masks: " + (startingMasks?.ToString() ?? "-");
-                    masksLabel.ForeColor = Color.Black;
+                    masksLabel.ForeColor = freezeMasksCheckbox.Checked ? Color.DodgerBlue : Color.Black;
                     masksDownButton.Enabled = startingMasks != 0;
                     masksUpButton.Enabled = startingMasks != 3;
                     return;

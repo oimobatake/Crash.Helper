@@ -25,6 +25,7 @@ namespace Crash.Helper.Memory.Masks
         private MaskBinding startingBinding;
         private TaskCompletionSource<bool> stopping;
         internal MaskSnapshot Latest { get { lock (gate) return latest; } }
+        internal int? PendingStartingCount { get { lock (gate) return startingTarget; } }
         internal int DisplayCount
         {
             get
@@ -81,8 +82,10 @@ namespace Crash.Helper.Memory.Masks
         {
             lock (gate)
             {
-                if (!disposed && targetProcess != null && levelLoading)
-                    startingTarget = Math.Max(0, Math.Min(3, count));
+                if (disposed || targetProcess == null || !levelLoading) return;
+                int selected = Math.Max(0, Math.Min(3, count));
+                startingTarget = selected;
+                if (freeze && !formOnHit) storedMasks = selected;
             }
         }
 
