@@ -182,7 +182,7 @@ namespace Crash.Helper
             RefreshLogContext(map, loading);
             if (UpdateSuspended) { updateLoadingSeen |= loading; return; }
             dataControl.SetMaskLoading(loading);
-            dataControl.RefreshCurrentLevel(map, loading);
+            dataControl.RefreshCurrentLevel(map);
             if (!advancedAvailable) return;
             bool loadingScreen = memory.IsLoading;
             positionControl.SetLoading(loadingScreen);

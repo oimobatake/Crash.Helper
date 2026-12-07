@@ -78,7 +78,22 @@ namespace Crash.Helper.Memory.Masks
         }
 
         internal void Restore(MaskSnapshot snapshot) { Submit(snapshot, 2, 1); }
-        private void Submit(MaskSnapshot snapshot, int action, int direction, bool starting = false)
+
+        internal void RestoreAppearance(MaskSnapshot snapshot)
+        {
+            long slot = snapshot.Binding.SpawnedMaskAddress;
+            if (slot == 0) return;
+            long handle = memory.Number(slot);
+            // An igHandle can exist while its entity reference is still empty.
+            long entitySlot = handle == 0 ? 0 : handle + 0x28;
+            if (entitySlot != 0 && memory.Number(entitySlot) != 0) return;
+            var field = snapshot.Binding.SpawnedMaskField;
+            var guards = entitySlot == 0 ? new[] { field, new MaskGuard(slot, 0) } :
+                new[] { field, new MaskGuard(slot, handle), new MaskGuard(entitySlot, 0) };
+            Submit(snapshot, MaskCommandCode.AppearanceOnly, 0, appearanceGuards: guards);
+        }
+
+        private void Submit(MaskSnapshot snapshot, int action, int direction, bool starting = false, MaskGuard[] appearanceGuards = null)
         {
             if (Pending) throw new InvalidOperationException("A mask event is already in flight.");
             var guards = memory.CommandGuards(snapshot).Concat(new[] { new MaskGuard(snapshot.InvincibleAddress, snapshot.Invincible ? 1 : 0, 1) }).ToArray();
@@ -88,8 +103,12 @@ namespace Crash.Helper.Memory.Masks
                 if (loadGuards == null) return;
                 guards = guards.Concat(loadGuards).ToArray();
             }
-            if (snapshot.Minimum < 0 || snapshot.Minimum > 3) throw new InvalidOperationException("Invalid mask assist minimum.");
-            guards = guards.Concat(new[] { new MaskGuard(snapshot.Binding.MinimumAddress, snapshot.Minimum, 4) }).ToArray();
+            if (appearanceGuards != null) guards = guards.Concat(appearanceGuards).ToArray();
+            else
+            {
+                if (snapshot.Minimum < 0 || snapshot.Minimum > 3) throw new InvalidOperationException("Invalid mask assist minimum.");
+                guards = guards.Concat(new[] { new MaskGuard(snapshot.Binding.MinimumAddress, snapshot.Minimum, 4) }).ToArray();
+            }
             if (action == 2) guards = guards.Concat(new[] { new MaskGuard(snapshot.Binding.RuntimeStateAddress, unchecked((uint)snapshot.RuntimeState), 4) }).ToArray();
             if (guards.Length > MaskCommandCode.GuardLimit) throw new InvalidOperationException("Too many mask command guards.");
             if (!memory.Matches(guards)) return;

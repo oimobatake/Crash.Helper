@@ -16,7 +16,6 @@ namespace Crash.Helper.Controls
         private bool mapLockActive;
         private ComboBox levelList;
         private string currentLevelMap;
-        private string lastLoadedMap;
         internal event EventHandler<string> CurrentLevelChanged;
 
         private async void ClearLevelLockForExitedGame()
@@ -74,18 +73,14 @@ namespace Crash.Helper.Controls
             return LevelSelectorControl.Levels.FirstOrDefault(pair => string.Equals(pair.Value, command, StringComparison.OrdinalIgnoreCase)).Key ?? string.Empty;
         }
 
-        internal void RefreshCurrentLevel(string level, bool loading)
+        internal void RefreshCurrentLevel(string level)
         {
-            if (!Enabled || !memory.ProcessHooked || string.IsNullOrWhiteSpace(level)) return;
-            if (!string.Equals(currentLevelMap, level, StringComparison.OrdinalIgnoreCase))
-            {
-                currentLevelMap = level;
-                if (!freezeMapEnabled) ShowLevelName(level);
-            }
-
-            if (loading || string.Equals(lastLoadedMap, level, StringComparison.OrdinalIgnoreCase)) return;
-            lastLoadedMap = level;
-            if (!freezeMapEnabled) CurrentLevelChanged?.Invoke(this, GetLevelDisplayName(level));
+            if (!Enabled || !memory.ProcessHooked || string.IsNullOrWhiteSpace(level) ||
+                string.Equals(currentLevelMap, level, StringComparison.OrdinalIgnoreCase)) return;
+            currentLevelMap = level;
+            if (freezeMapEnabled) return;
+            ShowLevelName(level);
+            CurrentLevelChanged?.Invoke(this, GetLevelDisplayName(level));
         }
 
         private void OnLevelLockCheckedChanged(object sender, EventArgs e)

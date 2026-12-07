@@ -251,7 +251,7 @@ namespace Crash.Helper.Controls
         internal void RefreshGameSession()
         {
             if (memory == null || memory.ProcessHooked) return;
-            currentLevelMap = lastLoadedMap = null;
+            currentLevelMap = null;
             nowMapLabels.Text = "-";
             // Only an exited game clears selections; temporarily disabling the helper preserves them.
             freezeLivesCheckbox.Checked = false;

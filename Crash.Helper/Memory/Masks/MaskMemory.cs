@@ -25,7 +25,8 @@ namespace Crash.Helper.Memory.Masks
         internal long SpawnMethod, SpawnMeta, ModelMethod, ModelMeta;
         internal long TintOnMethod, TintOnMeta, TintOffMethod, TintOffMeta, MinimumAddress;
         internal long InvincibilityTimer;
-        internal long RuntimeStateAddress;
+        internal long RuntimeStateAddress, SpawnedMaskAddress;
+        internal MaskGuard SpawnedMaskField;
         internal string Level;
         internal readonly List<MaskGuard> Guards = new List<MaskGuard>();
         internal bool SameScene(MaskBinding other) => other != null && Actor == other.Actor && Owner == other.Owner && Level == other.Level;
@@ -269,6 +270,16 @@ namespace Crash.Helper.Memory.Masks
             {
                 long field = Number(fields + i * 8);
                 string name = Text(Number(field + 0x30));
+                if (name == "spawnedMask")
+                {
+                    long maskOffset = Number(field + 0x18, 4);
+                    if (maskOffset >= minimumOffset && maskOffset <= 0x2000 && TypeName(field, out _) == "igHandleMetaField")
+                    {
+                        result.SpawnedMaskAddress = storage + maskOffset;
+                        result.SpawnedMaskField = new MaskGuard(field + 0x18, maskOffset, 4);
+                    }
+                    continue;
+                }
                 if (name == "currentState" || name == "Int_id_tod2nk3r")
                 {
                     RequireType(field, "igIntMetaField");

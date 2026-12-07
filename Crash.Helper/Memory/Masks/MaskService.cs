@@ -168,6 +168,8 @@ namespace Crash.Helper.Memory.Masks
         private void Run()
         {
             MaskMemory memory = null; MaskCommandPatch patch = null; MaskBinding previousScene = null;
+            MaskBinding appearanceScene = null;
+            long appearanceUntil = 0;
             Tuple<int, MaskBinding> pendingInput = null;
             int seenRevision = -1; long nextAutomatic = 0; string lastError = null;
             try
@@ -186,16 +188,16 @@ namespace Crash.Helper.Memory.Masks
                         if (game == null || quit || game.HasExited)
                         {
                             Close(ref patch, ref memory); CompleteStop(); Publish(MaskSnapshot.Unavailable);
-                            previousScene = null; pendingInput = null; policy.Reset(); lastError = null;
+                            previousScene = null; appearanceScene = null; pendingInput = null; policy.Reset(); lastError = null;
                             if (quit) break;
                             wake.WaitOne(); continue;
                         }
                         if (memory != null && (memory.Process.HasExited || memory.Process.Id != game.Id))
-                        { Close(ref patch, ref memory); previousScene = null; policy.Reset(); Publish(MaskSnapshot.Unavailable); }
+                        { Close(ref patch, ref memory); previousScene = null; appearanceScene = null; policy.Reset(); Publish(MaskSnapshot.Unavailable); }
                         if (generation != seenRevision)
                         {
                             if (patch != null && patch.Pending) { patch.Cancel(); if (patch.Pending) { wake.WaitOne(1); continue; } }
-                            policy.Reset(); pendingInput = null; seenRevision = generation;
+                            policy.Reset(); pendingInput = null; appearanceScene = null; seenRevision = generation;
                         }
                         if (loading)
                         {
@@ -240,6 +242,7 @@ namespace Crash.Helper.Memory.Masks
                         }
                         if (!state.Ready)
                         {
+                            if (state.Dead) appearanceScene = null;
                             lock (gate) { inputs.Clear(); ClearPausedTarget(); if (generation == revision) manualTarget = false; }
                             pendingInput = null;
                             policy.DesiredCount(state.Count, state.Invincible, false, frozen, target, form);
@@ -286,9 +289,33 @@ namespace Crash.Helper.Memory.Masks
                         if (direction != 0)
                         {
                             if (patch == null) patch = new MaskCommandPatch(memory);
-                            if (!manual && !explicitTarget && direction > 0 && state.Count < 2) patch.Restore(state);
+                            if (!manual && !explicitTarget && direction > 0 && state.Count < 2)
+                            {
+                                patch.Restore(state);
+                                if (patch.Pending && frozen && !form && target == 1 && state.Count == 0)
+                                {
+                                    appearanceScene = state.Binding;
+                                    appearanceUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 2;
+                                }
+                            }
                             else patch.Send(state, direction, starting);
                             if (!manual && !explicitTarget) nextAutomatic = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 30;
+                        }
+                        else if (appearanceScene != null)
+                        {
+                            long now = Stopwatch.GetTimestamp();
+                            if (!state.Binding.SameScene(appearanceScene)) appearanceScene = null;
+                            else
+                            {
+                                // The old visual can disappear after the count has already recovered.
+                                if (state.DamagedInvulnerable) appearanceUntil = now + Stopwatch.Frequency / 2;
+                                if (now >= appearanceUntil) appearanceScene = null;
+                                else if (state.Count == 1 && now >= nextAutomatic)
+                                {
+                                    patch.RestoreAppearance(state);
+                                    nextAutomatic = now + Stopwatch.Frequency / 30;
+                                }
+                            }
                         }
                         patch?.RestoreWhenIdle();
                         lastError = null;
@@ -296,7 +323,7 @@ namespace Crash.Helper.Memory.Masks
                     catch (Exception ex) when (ProcessNative.ExitedDuringAccess(game, ex)) { continue; }
                     catch (Exception ex)
                     {
-                        Publish(MaskSnapshot.Unavailable); policy.Reset(); previousScene = null;
+                        Publish(MaskSnapshot.Unavailable); policy.Reset(); previousScene = null; appearanceScene = null;
                         pendingInput = null;
                         lock (gate) { inputs.Clear(); ClearPausedTarget(); }
                         if (lastError != ex.Message) { HelperLog.Error("Mask events", ex); lastError = ex.Message; }

@@ -28,6 +28,7 @@ namespace Crash.Helper.Memory.Masks
     internal static class MaskCommandCode
     {
         internal const int GuardOffset = 0x100, GuardLimit = 72, MessageOffset = 0x800, VariantOffset = 0x820;
+        internal const int AppearanceOnly = 3;
         internal static byte[] Build(long cave, long data, long module, int thread, MaskEventProfile profile)
         {
             var code = new List<byte>(); var labels = new Dictionary<string, int>(); var branches = new List<Tuple<int, string>>();
@@ -86,6 +87,13 @@ namespace Crash.Helper.Memory.Masks
                 rip(new byte[] { 0x48, 0x8B, 0x0D }, data + MessageOffset); call(module + profile.Release);
             };
             label("run");
+            Action<string> branchIfAppearanceOnly = target =>
+            {
+                rip(new byte[] { 0x8B, 0x05 }, data + 8);
+                emit(new byte[] { 0x83, 0xF8, AppearanceOnly });
+                branch(new byte[] { 0x0F, 0x84 }, target);
+            };
+            branchIfAppearanceOnly("restoreAppearance");
             // Assist masks are a respawn floor, not a lower bound for explicit helper commands.
             // Restore this field before publishing completion, including allocation failures.
             rip(new byte[] { 0x48, 0x8B, 0x05 }, data + 144); emit(new byte[] { 0xC7, 0, 0, 0, 0, 0 });
@@ -104,6 +112,7 @@ namespace Crash.Helper.Memory.Masks
             branch(new byte[] { 0xE9 }, "success");
             label("restoreMask");
             invoke(32, 24, true);
+            label("restoreAppearance");
             invoke(104, 96, false); // Ensure the mask exists without stopping the damage-immunity timer.
             invoke(120, 112, false); // Update its appearance without the full state cleanup.
             rip(new byte[] { 0x48, 0x8B, 0x05 }, data + 136); emit(new byte[] { 0x83, 0x38, 2 });
@@ -111,6 +120,7 @@ namespace Crash.Helper.Memory.Masks
             invoke(168, 160, false); branch(new byte[] { 0xE9 }, "syncState");
             label("singleTint"); invoke(184, 176, false);
             label("syncState");
+            branchIfAppearanceOnly("complete");
             // Mirror the refresh graph's currentState bookkeeping, without its timer-abort branch.
             // The count itself has already been changed by the signed-delta graph.
             rip(new byte[] { 0x48, 0x8B, 0x05 }, data + 136); emit(new byte[] { 0x8B, 0x10 });
@@ -124,6 +134,7 @@ namespace Crash.Helper.Memory.Masks
             };
             label("success");
             restoreMinimum();
+            label("complete");
             status(data + 4, 1); branch(new byte[] { 0xE9 }, "restore");
             label("changed"); status(data + 4, 2); branch(new byte[] { 0xE9 }, "restore");
             if (profile.DeltaStorageOffset != 0)
@@ -131,7 +142,10 @@ namespace Crash.Helper.Memory.Masks
                 label("missingDeltaStorage");
                 rip(new byte[] { 0x48, 0x8B, 0x0D }, data + MessageOffset); call(module + profile.Release);
             }
-            label("allocationFailed"); restoreMinimum(); status(data + 4, 3);
+            label("allocationFailed");
+            branchIfAppearanceOnly("reportFailure");
+            restoreMinimum();
+            label("reportFailure"); status(data + 4, 3);
             label("restore");
             for (int i = 0; i < 6; i++) emit(new byte[] { 0xF3, 0x0F, 0x6F, (byte)(0x44 + i * 8), 0x24, (byte)(0x20 + i * 16) });
             emit(new byte[] { 0x48, 0x81, 0xC4, 0xA8, 0, 0, 0, 0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D });
