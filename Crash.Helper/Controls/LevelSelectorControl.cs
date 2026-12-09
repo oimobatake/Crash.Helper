@@ -298,7 +298,7 @@ namespace Crash.Helper.Controls
 
         private void RecordSelection()
         {
-            if (dataControl.Enabled && combo.SelectedItem is string selected) changeLog?.Record(selected);
+            if (dataControl.Enabled && combo.SelectedItem is string selected) changeLog?.Record("Set Level", selected);
         }
         public int LaunchButtonRight => launchButton.Right;
         internal Func<bool> IsGameRunning { get; set; } = () => false;

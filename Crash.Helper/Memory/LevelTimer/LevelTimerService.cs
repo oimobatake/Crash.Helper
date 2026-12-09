@@ -15,17 +15,17 @@ namespace Crash.Helper.Memory
         // The form only reads published display data. The worker owns all engine reads and run state.
         internal LevelTimerDisplay Display => session == null ? null : Volatile.Read(ref session.Display);
 
-        internal void Configure(Process process, GameMemoryProfile profile, bool enabled, LevelTimerSplitTriggers splits, bool autoResetAfterDeath)
+        internal void Configure(Process process, GameMemoryProfile profile, bool enabled, LevelTimerSplitTriggers splits, bool deathReset)
         {
             if (!enabled || profile?.EnabledDisplay == null || profile.Restart == null || profile.Respawn == null)
                 process = null;
             if (process != null && session?.Id == process.Id)
             {
-                session.SetOptions(splits, autoResetAfterDeath);
+                session.SetOptions(splits, deathReset);
                 return;
             }
             Stop();
-            if (process != null) session = new Session(process, profile, splits, autoResetAfterDeath);
+            if (process != null) session = new Session(process, profile, splits, deathReset);
         }
 
         internal void Stop()
@@ -56,26 +56,27 @@ namespace Crash.Helper.Memory
             private long previousSample;
             private uint? lastRewards;
             private bool? lastPlatform;
+            private int? lastMasks;
             private int requestedSplits;
             private LevelTimerSplitTriggers splits;
-            private bool autoResetAfterDeath, waitingForRespawn;
+            private bool deathReset, waitingForRespawn, sawCrashOneBonus;
             internal readonly int Id;
             internal LevelTimerDisplay Display;
 
-            internal Session(Process process, GameMemoryProfile profile, LevelTimerSplitTriggers triggers, bool autoResetAfterDeath)
+            internal Session(Process process, GameMemoryProfile profile, LevelTimerSplitTriggers triggers, bool deathReset)
             {
                 Id = process.Id;
-                SetOptions(triggers, autoResetAfterDeath);
+                SetOptions(triggers, deathReset);
                 var token = cancellation.Token;
                 Task.Run(() => PollAsync(process, profile, token));
             }
 
             internal void Cancel() => cancellation.Cancel();
             internal void ExpectRestart() => Interlocked.Exchange(ref restartRequest, Stopwatch.GetTimestamp());
-            internal void SetOptions(LevelTimerSplitTriggers triggers, bool autoResetAfterDeath)
+            internal void SetOptions(LevelTimerSplitTriggers triggers, bool deathReset)
             {
                 Volatile.Write(ref requestedSplits, (int)triggers);
-                Volatile.Write(ref this.autoResetAfterDeath, autoResetAfterDeath);
+                Volatile.Write(ref this.deathReset, deathReset);
             }
 
             private async Task PollAsync(Process process, GameMemoryProfile profile, CancellationToken token)
@@ -108,6 +109,13 @@ namespace Crash.Helper.Memory
 
                 // Observe the outgoing run before switching maps. Completion can be reported during the exit transition.
                 var outgoing = run;
+                bool crashOneVisit = outgoing != null && !outgoing.Finished &&
+                    outgoing.Map.StartsWith("crash1/", StringComparison.OrdinalIgnoreCase) &&
+                    (SameMap(outgoing.Map, state.Map) || string.IsNullOrEmpty(state.Map));
+                if (crashOneVisit && state.Loading) outgoing.PauseForLoading(now);
+                bool bonusActive = crashOneVisit && memory.IsLevelTimerBonusActive(completion);
+                sawCrashOneBonus |= bonusActive;
+
                 bool finished = run != null && !run.Finished && completion != null && memory.LevelTimerCompleted(completion, state.Map);
                 if (finished && (state.Loading || !SameMap(run.Map, state.Map))) run.Finish(now);
 
@@ -120,49 +128,76 @@ namespace Crash.Helper.Memory
                         outgoing.Finish(now);
                         Volatile.Write(ref Display, outgoing.GetDisplay(now));
                     }
+                    else if (crashOneVisit && outgoing.IsPausedForLoading)
+                    {
+                        // The entrance pad can report completion during the return load.
+                        sawCrashOneBonus |= SampleTeleports(memory, now, loading: true);
+                        if (sawCrashOneBonus) Volatile.Write(ref Display, outgoing.GetDisplay(now));
+                    }
                     return;
                 }
 
                 if (run == null && state.IsHub) return;
 
-                if (run != null && !run.Finished && SameMap(run.Map, state.Map))
+                bool runningHere = run != null && !run.Finished && SameMap(run.Map, state.Map);
+                if (runningHere && run.IsPausedForLoading)
                 {
-                    if (!finished && WaitForRespawn(memory, state, now))
-                    {
-                        Volatile.Write(ref Display, LevelTimerDisplay.Reset);
-                        return;
-                    }
-                    if (state.Streaming) previousPosition = null;
-                    else
-                    {
-                        if (HasSplit(LevelTimerSplitTriggers.PassCheckpointCrates)) SampleCheckpoints(memory.LevelTimerPlayerPosition(), now);
-                        // A broken box can be removed before the next scan finds its replacement.
-                        if (HasSplit(LevelTimerSplitTriggers.BreakCheckpointCrates)) SampleCrateBreaks(memory, now);
-                    }
-                    if (now >= nextScan && !state.Streaming)
-                    {
-                        nextScan = now + ScanInterval;
-                        if (HasSplit(CheckpointSplits))
-                        {
-                            var currentCheckpoints = memory.LevelTimerCheckpoints(HasSplit(LevelTimerSplitTriggers.BreakCheckpointCrates));
-                            if (currentCheckpoints != null) checkpoints = currentCheckpoints;
-                        }
-                        completion = memory.BindLevelTimerCompletion(run.Map, completion);
-                    }
-                    if (HasSplit(RewardSplits) && AllowsRewardSplits(run.Map)) SampleRewards(memory.ReadLevelTimerRewards(run.Map), now);
-                    if (HasSplit(LevelTimerSplitTriggers.StepOnPlatforms)) SamplePlatform(memory.ReadLevelTimerPlatform(), now);
+                    run.ResumeAfterLoading(now, sawCrashOneBonus);
+                    sawCrashOneBonus = bonusActive;
                 }
-                if (finished) outgoing.Finish(now);
-                Volatile.Write(ref Display, run?.GetDisplay(now));
+                if (runningHere && !finished && WaitForRespawn(memory, state, now)) return;
+                try
+                {
+                    if (runningHere) SampleRun(memory, state, now);
+                }
+                finally
+                {
+                    if (finished) outgoing.Finish(now);
+                    Volatile.Write(ref Display, run?.GetDisplay(now));
+                }
+            }
+
+            private void SampleRun(RuntimeMemory memory, LevelTimerStage state, long now)
+            {
+                bool scan = now >= nextScan && !state.Streaming;
+                if (scan)
+                {
+                    nextScan = now + ScanInterval;
+                    completion = memory.BindLevelTimerCompletion(run.Map, completion, HasSplit(LevelTimerSplitTriggers.Teleport));
+                }
+                SampleTeleports(memory, now);
+                if (state.Streaming) previousPosition = null;
+                else
+                {
+                    if (HasSplit(LevelTimerSplitTriggers.PassCheckpointCrates)) SampleCheckpoints(memory.LevelTimerPlayerPosition(), now);
+                    // A broken box can be removed before the next scan finds its replacement.
+                    if (HasSplit(LevelTimerSplitTriggers.BreakCheckpointCrates)) SampleCrateBreaks(memory, now);
+                }
+                if (scan && HasSplit(CheckpointSplits))
+                {
+                    var currentCheckpoints = memory.LevelTimerCheckpoints(HasSplit(LevelTimerSplitTriggers.BreakCheckpointCrates));
+                    if (currentCheckpoints != null) checkpoints = currentCheckpoints;
+                }
+                if (HasSplit(RewardSplits) && AllowsRewardSplits(run.Map)) SampleRewards(memory.ReadLevelTimerRewards(run.Map), now);
+                if (HasSplit(LevelTimerSplitTriggers.StepOnPlatforms)) SamplePlatform(memory.ReadLevelTimerPlatform(), now);
+                if (HasSplit(LevelTimerSplitTriggers.Maskform)) SampleMasks(memory.ReadLevelTimerMasks(), now);
+            }
+
+            private bool SampleTeleports(RuntimeMemory memory, long now, bool loading = false)
+            {
+                if (!HasSplit(LevelTimerSplitTriggers.Teleport) || completion == null) return false;
+                int count = memory.CountLevelTimerTeleports(completion, loading);
+                for (int i = 0; i < count; i++) run.TouchTeleporter(now);
+                return count != 0;
             }
 
             private bool WaitForRespawn(RuntimeMemory memory, LevelTimerStage state, long now)
             {
-                if (!waitingForRespawn && !Volatile.Read(ref autoResetAfterDeath)) return false;
+                if (!waitingForRespawn && !Volatile.Read(ref deathReset)) return false;
                 bool died = memory.LocalPlayerDied();
                 if (!waitingForRespawn && !died) return false;
                 waitingForRespawn = true;
-                if (died || state.Streaming || memory.Player() == null) return true;
+                if (died || state.Streaming || state.Instance == 0 || memory.Player() == null) return true;
 
                 // Start the next attempt on respawn, after the death animation and fade.
                 Begin(state, now);
@@ -178,6 +213,13 @@ namespace Crash.Helper.Memory
                 if ((changed & LevelTimerSplitTriggers.BreakCheckpointCrates) != 0) intactCheckpoints.Clear();
                 if ((changed & RewardSplits) != 0) lastRewards = null;
                 if ((changed & LevelTimerSplitTriggers.StepOnPlatforms) != 0) lastPlatform = null;
+                if ((changed & LevelTimerSplitTriggers.Maskform) != 0) lastMasks = null;
+                if ((changed & LevelTimerSplitTriggers.Teleport) != 0 && completion != null)
+                {
+                    completion.Teleporters.Clear();
+                    completion.BonusPadStates.Clear();
+                    completion.NextGoalScan = nextScan = 0;
+                }
                 splits = requested;
             }
 
@@ -215,6 +257,13 @@ namespace Crash.Helper.Memory
                 lastPlatform = current;
             }
 
+            private void SampleMasks(int? current, long now)
+            {
+                if (!current.HasValue) return;
+                if (current == 3 && lastMasks.HasValue && lastMasks < 3) run.EnterMaskform(now);
+                lastMasks = current;
+            }
+
             private bool ObserveStage(LevelTimerStage state, long now)
             {
                 if (state.Loading && !screenWasUp)
@@ -238,16 +287,19 @@ namespace Crash.Helper.Memory
                 bool mapChanged = lastMap != null && !SameMap(state.Map, lastMap);
                 bool newInstance = state.Instance != 0 && lastInstance != 0 && state.Instance != lastInstance;
                 long restart = Interlocked.Read(ref restartRequest);
-                bool reloaded = entryPending && (lastMap == null || (sawUnload && state.Instance != 0) ||
-                    (run?.Finished == true && entryTime != 0 && state.Instance != 0) ||
-                    (restart != 0 && now - restart < Stopwatch.Frequency * 10));
+                bool restartExpected = restart != 0 && now - restart < Stopwatch.Frequency * 10;
+                bool resumingBonus = run?.IsPausedForLoading == true && sawCrashOneBonus && !mapChanged &&
+                    state.Instance != 0 && state.Instance == lastInstance;
+                bool reloaded = entryPending && (lastMap == null || (sawUnload && state.Instance != 0 && !resumingBonus) ||
+                    (run?.Finished == true && entryTime != 0 && state.Instance != 0) || restartExpected);
                 bool enteringStage = state.IsPlayableStage && (mapChanged || newInstance || reloaded);
                 // The map path can change before the loading screen or streaming flags are set.
                 if (state.Instance == 0 && (enteringStage || sawUnload)) return false;
                 if (enteringStage)
                 {
                     // Streaming can continue after the load-screen flag falls.
-                    Begin(state, entryPending && entryTime != 0 ? entryTime : now);
+                    if (!waitingForRespawn || mapChanged)
+                        Begin(state, entryPending && entryTime != 0 ? entryTime : now);
                     entryPending = false;
                     sawUnload = false;
                     Interlocked.Exchange(ref restartRequest, 0);
@@ -261,7 +313,7 @@ namespace Crash.Helper.Memory
                 if (state.Instance != 0) lastInstance = state.Instance;
                 else if (mapChanged) lastInstance = 0;
                 lastMap = state.Map;
-                if (entryPending && !state.Streaming && state.Instance != 0)
+                if (entryPending && state.Instance != 0 && (resumingBonus || !state.Streaming))
                 {
                     entryPending = false;
                     sawUnload = false;
@@ -277,10 +329,12 @@ namespace Crash.Helper.Memory
                 intactCheckpoints.Clear();
                 lastRewards = null;
                 lastPlatform = null;
+                lastMasks = null;
                 completion = null;
                 previousPosition = null;
                 nextScan = 0;
                 waitingForRespawn = false;
+                sawCrashOneBonus = false;
                 Volatile.Write(ref Display, LevelTimerDisplay.Reset);
             }
 

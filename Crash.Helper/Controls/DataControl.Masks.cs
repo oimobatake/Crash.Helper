@@ -114,7 +114,7 @@ namespace Crash.Helper.Controls
                 if (freezeMasksCheckbox.Checked && !damageMaskformCheckbox.Checked) SetMaskTarget(count);
                 maskEvents.SetStartingCount(count);
                 RefreshEventMaskUi();
-                changeLog?.Record("Masks: " + count);
+                changeLog?.RecordValue("Masks", count);
                 return;
             }
             if (MaskInputBlocked) return;
@@ -123,7 +123,7 @@ namespace Crash.Helper.Controls
             {
                 int previous = storedMasks;
                 StoredMasks = (int)Math.Max(0L, Math.Min(3L, (long)storedMasks + amount));
-                if (storedMasks != previous) changeLog?.Record("Masks: " + storedMasks);
+                if (storedMasks != previous) changeLog?.RecordValue("Masks", storedMasks);
             }
             else
                 maskEvents.Change(amount, changeLog?.CaptureValue("Masks"));

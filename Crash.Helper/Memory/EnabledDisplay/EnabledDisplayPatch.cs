@@ -25,8 +25,8 @@ namespace Crash.Helper.Memory
         private TimerDisplayPosition timerPosition;
         private readonly TimerDisplayPacket timerPacket = new TimerDisplayPacket();
         private LevelTimerDisplay timerDisplay;
-        private bool timerSingleSplit, timerSplitOnly;
-        private string changeText;
+        private bool timerSingleSplit, timerSplitOnly, timerSegmentTime, timerClearTime;
+        private string[] changeMessages;
         private TimerDisplayPosition changePosition;
         private long menuFont, trialFont;
         private DateTime nextTrialFontSearch;
@@ -275,28 +275,31 @@ namespace Crash.Helper.Memory
             return 0;
         }
 
-        internal void SetHud(LevelTimerDisplay display, TimerDisplayPosition side, bool singleSplit, bool splitOnly,
-            string newChangeText, TimerDisplayPosition newChangePosition)
+        internal void SetHud(LevelTimerDisplay display, TimerDisplayPosition side, bool singleSplit, bool splitOnly, bool segmentTime, bool clearTime,
+            string[] newChangeMessages, TimerDisplayPosition newChangePosition)
         {
             if (display != null && !splitOnly) ResolveTrialFont();
             bool sameDisplay = timerDisplay == display || (splitOnly && timerDisplay != null && display != null &&
                 timerDisplay.Finished == display.Finished && timerDisplay.Splits == display.Splits &&
                 (!display.Finished || timerDisplay.Time == display.Time));
-            if (sameDisplay && (display == null || (timerPosition == side && timerSingleSplit == singleSplit && timerSplitOnly == splitOnly)) &&
-                changeText == newChangeText && (newChangeText == null || changePosition == newChangePosition)) return;
+            if (sameDisplay && (display == null || (timerPosition == side && timerSingleSplit == singleSplit && timerSplitOnly == splitOnly &&
+                timerSegmentTime == segmentTime && timerClearTime == clearTime)) &&
+                changeMessages == newChangeMessages && changePosition == newChangePosition) return;
 
             long activeAddress = Data + EnabledDisplayCode.TimerActive;
             long active = memory.Number(activeAddress);
             long inUse = memory.Number(Data + EnabledDisplayCode.TimerInUse);
             long slot = Data + EnabledDisplayCode.TimerPackets;
             while (slot == active || slot == inUse) slot += TimerDisplayPacket.Size;
-            memory.Write(slot, timerPacket.Build(side, display, singleSplit, splitOnly, newChangeText, newChangePosition));
+            memory.Write(slot, timerPacket.Build(side, display, singleSplit, splitOnly, segmentTime, clearTime, newChangeMessages, newChangePosition));
             memory.Write(activeAddress, BitConverter.GetBytes(slot));
             timerDisplay = display;
             timerPosition = side;
             timerSingleSplit = singleSplit;
             timerSplitOnly = splitOnly;
-            changeText = newChangeText;
+            timerSegmentTime = segmentTime;
+            timerClearTime = clearTime;
+            changeMessages = newChangeMessages;
             changePosition = newChangePosition;
         }
 

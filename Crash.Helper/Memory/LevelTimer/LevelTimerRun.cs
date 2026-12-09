@@ -7,21 +7,21 @@ namespace Crash.Helper.Memory
 {
     internal readonly struct LevelTimerSplit
     {
-        internal readonly string Name, Time;
+        internal readonly string Name, Time, Segment;
 
-        internal LevelTimerSplit(string name, string time) { Name = name; Time = time; }
+        internal LevelTimerSplit(string name, string time, string segment) { Name = name; Time = time; Segment = segment; }
     }
 
     internal sealed class LevelTimerDisplay
     {
         internal const int MaxSplits = 47;
         internal static readonly LevelTimerDisplay Reset = new LevelTimerDisplay("00:00.00", false, Array.Empty<LevelTimerSplit>());
-        internal readonly string Time;
+        internal readonly string Time, FinalSegment;
         internal readonly bool Finished;
         internal readonly LevelTimerSplit[] Splits;
 
-        internal LevelTimerDisplay(string time, bool finished, LevelTimerSplit[] splits)
-        { Time = time; Finished = finished; Splits = splits; }
+        internal LevelTimerDisplay(string time, bool finished, LevelTimerSplit[] splits, string finalSegment = null)
+        { Time = time; Finished = finished; Splits = splits; FinalSegment = finalSegment; }
     }
 
     internal sealed class LevelTimerRun
@@ -31,15 +31,16 @@ namespace Crash.Helper.Memory
         private const double PassageHeight = 300;
         private const double VerticalPassageHalfWidth = 150;
         private readonly HashSet<int> visited = new HashSet<int>();
-        private readonly long start;
-        private long? finish;
+        private long start;
+        private long? finish, loadingSince;
         private readonly List<LevelTimerSplit> splits = new List<LevelTimerSplit>();
         private LevelTimerSplit[] publishedSplits;
         private LevelTimerDisplay display;
-        private int gems, platforms;
+        private int gems, platforms, teleports, maskforms, previousSplitTime;
 
         internal readonly string Map;
         internal bool Finished => finish.HasValue;
+        internal bool IsPausedForLoading => loadingSince.HasValue;
 
         internal LevelTimerRun(string map, long start)
         {
@@ -52,19 +53,38 @@ namespace Crash.Helper.Memory
         internal void PassCheckpoint(int id, long now)
         {
             if (!Finished && visited.Add(id))
-                AddSplit("Checkpoint " + visited.Count.ToString(CultureInfo.InvariantCulture), now);
+                AddNumberedSplit("Checkpoint", visited.Count, now);
         }
 
         internal void AddSplit(string label, long now)
         {
             if (Finished) return;
             if (splits.Count == LevelTimerDisplay.MaxSplits) splits.RemoveAt(0);
-            splits.Add(new LevelTimerSplit(label, Format(now - start)));
+            int elapsed = Math.Max(previousSplitTime, Elapsed(now));
+            splits.Add(new LevelTimerSplit(label, FormatTime(elapsed), FormatTime(elapsed - previousSplitTime)));
+            previousSplitTime = elapsed;
             publishedSplits = null;
         }
 
-        internal void CollectGem(long now) => AddSplit("Gem " + (++gems).ToString(CultureInfo.InvariantCulture), now);
-        internal void StepOnPlatform(long now) => AddSplit("Platform " + (++platforms).ToString(CultureInfo.InvariantCulture), now);
+        internal void CollectGem(long now) => AddNumberedSplit("Gem", ++gems, now);
+        internal void StepOnPlatform(long now) => AddNumberedSplit("Platform", ++platforms, now);
+        internal void TouchTeleporter(long now) => AddNumberedSplit("Teleport", ++teleports, now);
+        internal void EnterMaskform(long now) => AddNumberedSplit("Maskform", ++maskforms, now);
+
+        private void AddNumberedSplit(string label, int count, long now) =>
+            AddSplit(label + " " + Math.Min(count, 99).ToString(CultureInfo.InvariantCulture), now);
+
+        internal void PauseForLoading(long now)
+        {
+            if (!loadingSince.HasValue) loadingSince = now;
+        }
+
+        internal void ResumeAfterLoading(long now, bool excludeLoading)
+        {
+            if (!loadingSince.HasValue) return;
+            if (excludeLoading) start += now - loadingSince.Value;
+            loadingSince = null;
+        }
 
         internal void Finish(long now)
         {
@@ -73,12 +93,16 @@ namespace Crash.Helper.Memory
 
         internal LevelTimerDisplay GetDisplay(long now)
         {
-            string time = Format((finish ?? now) - start);
+            int elapsed = Elapsed(now);
+            string time = FormatTime(elapsed);
             if (publishedSplits == null) publishedSplits = splits.ToArray();
             if (display == null || display.Time != time || display.Finished != Finished || display.Splits != publishedSplits)
-                display = new LevelTimerDisplay(time, Finished, publishedSplits);
+                display = new LevelTimerDisplay(time, Finished, publishedSplits,
+                    Finished ? FormatTime(Math.Max(0, elapsed - previousSplitTime)) : null);
             return display;
         }
+
+        private int Elapsed(long now) => Centiseconds((finish ?? loadingSince ?? now) - start);
 
         internal static bool TryCheckpointCrossing(float[] from, float[] to, float[] checkpoint, out double fraction)
         {
@@ -102,11 +126,9 @@ namespace Crash.Helper.Memory
                 (vertical || Math.Abs(z - fraction * dz) <= PassageHeight);
         }
 
-        internal static string Format(long ticks)
-        {
-            long centiseconds = (long)(Math.Max(0, ticks) * (100.0 / Stopwatch.Frequency));
-            return string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}.{2:00}",
-                centiseconds / 6000, centiseconds / 100 % 60, centiseconds % 100);
-        }
+        private static int Centiseconds(long ticks) => (int)Math.Min(359999, Math.Max(0, ticks) * 100.0 / Stopwatch.Frequency);
+
+        private static string FormatTime(int centiseconds) => string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}.{2:00}",
+            centiseconds / 6000, centiseconds / 100 % 60, centiseconds % 100);
     }
 }

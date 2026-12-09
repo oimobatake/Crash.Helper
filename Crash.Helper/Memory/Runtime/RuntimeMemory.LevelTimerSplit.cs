@@ -20,6 +20,18 @@ namespace Crash.Helper.Memory.Runtime
             return flag <= 1 && Matches(guards) ? (bool?)(flag == 1) : null;
         }
 
+        internal int? ReadLevelTimerMasks()
+        {
+            var guards = new List<RuntimeGuard>();
+            int[] offsets = Profile.Masks;
+            long root = Pointer(guards, Base + offsets[0], allowMissing: true);
+            if (root == 0) return null;
+            long variables = Pointer(guards, root + offsets[1], allowMissing: true);
+            if (variables == 0) return null;
+            long count = Number(variables + offsets[2], 4);
+            return count <= 3 && Matches(guards) ? (int?)count : null;
+        }
+
         internal uint? ReadLevelTimerRewards(string map)
         {
             var guards = new List<RuntimeGuard>();

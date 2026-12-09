@@ -84,15 +84,18 @@ namespace Crash.Helper
             var timerLayout = AddSettingsGroup(groups, "Level Timer", HotkeyControl.MinimumGroupWidth);
             AddDisplayPosition(timerLayout, "Level Timer display position", (int)draft.LevelTimerDisplayPosition,
                 position => draft.LevelTimerDisplayPosition = (TimerDisplayPosition)position, "Left", "Right");
-            var autoResetAfterDeath = new CheckBox { Text = "Auto Reset after death", AutoSize = true, Checked = draft.AutoResetAfterDeath };
-            autoResetAfterDeath.CheckedChanged += (s, e) => draft.AutoResetAfterDeath = autoResetAfterDeath.Checked;
-            timerLayout.Controls.Add(autoResetAfterDeath);
+            var segmentTime = new CheckBox { Text = "Segment Time", AutoSize = true, Checked = draft.SegmentTime };
+            segmentTime.CheckedChanged += (s, e) => draft.SegmentTime = segmentTime.Checked;
+            timerLayout.Controls.Add(segmentTime);
             var singleSplitTimeDisplay = new CheckBox { Text = "Single Split Time display", AutoSize = true, Checked = draft.SingleSplitTimeDisplay };
             singleSplitTimeDisplay.CheckedChanged += (s, e) => draft.SingleSplitTimeDisplay = singleSplitTimeDisplay.Checked;
             timerLayout.Controls.Add(singleSplitTimeDisplay);
-            var splitTimeOnly = new CheckBox { Text = "Split Time only", AutoSize = true, Checked = draft.SplitTimeOnly };
-            splitTimeOnly.CheckedChanged += (s, e) => draft.SplitTimeOnly = splitTimeOnly.Checked;
-            timerLayout.Controls.Add(splitTimeOnly);
+            var splitsTimeOnly = new CheckBox { Text = "Splits Time only", AutoSize = true, Checked = draft.SplitsTimeOnly };
+            splitsTimeOnly.CheckedChanged += (s, e) => draft.SplitsTimeOnly = splitsTimeOnly.Checked;
+            timerLayout.Controls.Add(splitsTimeOnly);
+            var deathReset = new CheckBox { Text = "Death Reset", AutoSize = true, Checked = draft.DeathReset };
+            deathReset.CheckedChanged += (s, e) => draft.DeathReset = deathReset.Checked;
+            timerLayout.Controls.Add(deathReset);
             AddSplitSettings(timerLayout);
             AddChangeLogSettings(groups);
             helperPage.Controls.Add(groups);
@@ -137,7 +140,7 @@ namespace Crash.Helper
             foreach (GroupBox group in groups.Controls) group.MinimumSize = size;
         }
 
-        private static FlowLayoutPanel AddSettingsGroup(FlowLayoutPanel parent, string title, int width = 0)
+        private static FlowLayoutPanel AddSettingsGroup(FlowLayoutPanel parent, string title, int width = 0, bool compact = false)
         {
             var group = new GroupBox
             {
@@ -147,7 +150,7 @@ namespace Crash.Helper
             var rows = new FlowLayoutPanel
             {
                 AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-                Location = group.DisplayRectangle.Location, Padding = new Padding(5, 2, 5, 5)
+                Location = group.DisplayRectangle.Location, Padding = compact ? new Padding(5, 0, 5, 0) : new Padding(5, 2, 5, 5)
             };
             group.Controls.Add(rows);
             parent.Controls.Add(group);
@@ -156,19 +159,30 @@ namespace Crash.Helper
 
         private void AddSplitSettings(FlowLayoutPanel layout)
         {
-            var rows = AddSettingsGroup(layout, "Split");
-            var columns = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = Padding.Empty };
+            var rows = AddSettingsGroup(layout, "Splits", compact: true);
+            rows.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            var columns = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2, RowCount = 4, Margin = Padding.Empty };
+            for (int row = 0; row < columns.RowCount; row++) columns.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             rows.Controls.Add(columns);
             AddSplitOption(columns, LevelTimerSplitTriggers.PassCheckpointCrates, "Pass the Checkpoint Crates");
             AddSplitOption(columns, LevelTimerSplitTriggers.BreakCheckpointCrates, "Break the Checkpoint Crates");
             AddSplitOption(columns, LevelTimerSplitTriggers.CollectCrystals, "Collect the Crystals");
             AddSplitOption(columns, LevelTimerSplitTriggers.CollectGems, "Collect the Gems");
             AddSplitOption(columns, LevelTimerSplitTriggers.StepOnPlatforms, "Step on the Platforms");
+            AddSplitOption(columns, LevelTimerSplitTriggers.Teleport, "Teleport");
+            AddSplitOption(columns, LevelTimerSplitTriggers.Maskform, "Maskform");
+            AddSplitOption(columns, LevelTimerSplitTriggers.ClearTime, "Clear Time");
+            var group = (GroupBox)rows.Parent;
+            // The title offset is already included in the rows' position.
+            void FitHeight() => group.MaximumSize = new Size(0, rows.Bottom + group.Padding.Bottom);
+            rows.SizeChanged += (s, e) => FitHeight();
+            FitHeight();
         }
 
         private void AddSplitOption(TableLayoutPanel columns, LevelTimerSplitTriggers trigger, string label)
         {
-            var option = new CheckBox { Text = label, AutoSize = true, Checked = (draft.LevelTimerSplit & trigger) != 0 };
+            var option = new CheckBox { Text = label, AutoSize = true, Margin = new Padding(3, 1, 3, 1), Checked = (draft.LevelTimerSplit & trigger) != 0 };
             option.CheckedChanged += (s, e) =>
             {
                 if (option.Checked) draft.LevelTimerSplit |= trigger;

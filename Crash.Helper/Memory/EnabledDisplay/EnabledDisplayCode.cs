@@ -10,6 +10,7 @@ namespace Crash.Helper.Memory
         private const int NativeString = 24, One = 32, ReferenceWidth = 36, ReferenceHeight = 40;
         private const int FontScale = 44, Margin = 48, BoxHeight = 52, VerticalMargin = 56, Caption = 64;
         internal const int TrialFont = 88;
+        private const int TimerVisibleCount = 96, TimerLoopCountSlot = 0x98;
         internal const int TimerText = 128, TimerSlotSize = 16;
         internal const int TimerActive = TimerText + TimerSlotSize * TimerDisplayPacket.MaxParts, TimerInUse = TimerActive + 8;
         private const int TimerLock = TimerInUse + 8, TimerNativeString = TimerLock + 8;
@@ -91,7 +92,7 @@ namespace Crash.Helper.Memory
             code.Emit(0x4C, 0x89, 0xBC, 0x24); code.Int(0x90);
             code.Emit(0x45, 0x31, 0xED); // r13 = null when shutting down.
             code.RipImmediate(data + Command, 0, 0x81, 0x3D);
-            code.Branch("beginTimerRows", 0x0F, 0x84);
+            code.Branch("cleanupTimerRows", 0x0F, 0x84);
             code.Rip(data + TimerActive, 0x4C, 0x8B, 0x2D);
             code.Emit(0x4D, 0x85, 0xED);
             code.Branch("endTimerRows", 0x0F, 0x84);
@@ -100,13 +101,24 @@ namespace Crash.Helper.Memory
             code.Rip(data + TimerActive, 0x4C, 0x3B, 0x2D);
             code.Branch("endTimerRows", 0x0F, 0x85);
 
+            // Visit the current rows and hide any extras from the previous frame.
+            code.Emit(0x41, 0x8B, 0x45, TimerDisplayPacket.Count);
+            code.Rip(data + TimerVisibleCount, 0x8B, 0x0D);
+            code.Rip(data + TimerVisibleCount, 0x89, 0x05);
+            code.Emit(0x3B, 0xC1, 0x0F, 0x42, 0xC1);
+            code.Branch("beginTimerRows", 0xE9);
+            code.Label("cleanupTimerRows");
+            code.Emit(0xB8); code.Int(TimerDisplayPacket.MaxParts);
             code.Label("beginTimerRows");
+            code.Emit(0x85, 0xC0);
+            code.Branch("endTimerRows", 0x0F, 0x84);
+            code.Emit(0x89, 0x84, 0x24); code.Int(TimerLoopCountSlot);
             code.Rip(data + TimerText, 0x4C, 0x8D, 0x25); // r12 = current row's text slot.
             code.Emit(0x45, 0x31, 0xFF); // r15d = row index.
             code.Label("nextTimerRow");
             EmitLabel(code, data, module, profile, renderer, font, 0, -1, true);
             code.Emit(0x49, 0x83, 0xC4, TimerSlotSize, 0x41, 0xFF, 0xC7);
-            code.Emit(0x41, 0x81, 0xFF); code.Int(TimerDisplayPacket.MaxParts);
+            code.Emit(0x44, 0x3B, 0xBC, 0x24); code.Int(TimerLoopCountSlot);
             code.Branch("nextTimerRow", 0x0F, 0x82);
 
             code.Label("endTimerRows");

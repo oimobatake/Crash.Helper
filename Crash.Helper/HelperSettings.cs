@@ -41,7 +41,10 @@ namespace Crash.Helper
         [EnumMember] CollectCrystals = 4,
         [EnumMember] CollectGems = 8,
         [EnumMember] StepOnPlatforms = 16,
-        [EnumMember] All = PassCheckpointCrates | BreakCheckpointCrates | CollectCrystals | CollectGems | StepOnPlatforms
+        [EnumMember] Teleport = 32,
+        [EnumMember] Maskform = 64,
+        [EnumMember] ClearTime = 128,
+        [EnumMember] All = PassCheckpointCrates | BreakCheckpointCrates | CollectCrystals | CollectGems | StepOnPlatforms | Teleport | Maskform | ClearTime
     }
 
     [DataContract]
@@ -82,9 +85,11 @@ namespace Crash.Helper
         [DataMember] public EnabledDisplayPosition EnabledDisplayPosition { get; set; }
         [DataMember] public TimerDisplayPosition LevelTimerDisplayPosition { get; set; } = TimerDisplayPosition.Right;
         [DataMember] public LevelTimerSplitTriggers LevelTimerSplit { get; set; } = LevelTimerSplitTriggers.All;
-        [DataMember] public bool AutoResetAfterDeath { get; set; }
+        [DataMember] private int LevelTimerSplitVersion = 2;
+        [DataMember] public bool DeathReset { get; set; }
         [DataMember] public bool SingleSplitTimeDisplay { get; set; }
-        [DataMember] public bool SplitTimeOnly { get; set; }
+        [DataMember] public bool SplitsTimeOnly { get; set; }
+        [DataMember] public bool SegmentTime { get; set; } = true;
         [DataMember] public bool ChangeLogEnabled { get; set; } = true;
         [DataMember] public int ChangeLogDisplayTime { get; set; } = 3;
         [DataMember] public bool ChangeLogHotkeyOnly { get; set; } = true;
@@ -127,9 +132,11 @@ namespace Crash.Helper
             EnabledDisplayPosition = source.EnabledDisplayPosition;
             LevelTimerDisplayPosition = source.LevelTimerDisplayPosition;
             LevelTimerSplit = source.LevelTimerSplit;
-            AutoResetAfterDeath = source.AutoResetAfterDeath;
+            LevelTimerSplitVersion = source.LevelTimerSplitVersion;
+            DeathReset = source.DeathReset;
             SingleSplitTimeDisplay = source.SingleSplitTimeDisplay;
-            SplitTimeOnly = source.SplitTimeOnly;
+            SplitsTimeOnly = source.SplitsTimeOnly;
+            SegmentTime = source.SegmentTime;
             ChangeLogEnabled = source.ChangeLogEnabled;
             ChangeLogDisplayTime = source.ChangeLogDisplayTime;
             ChangeLogHotkeyOnly = source.ChangeLogHotkeyOnly;
@@ -179,7 +186,9 @@ namespace Crash.Helper
             var migrated = new XElement(original.Root);
             RenameSetting(migrated, "LevelTimerPosition", nameof(LevelTimerDisplayPosition));
             RenameSetting(migrated, "LevelTimerLaps", nameof(LevelTimerSplit));
-            RenameSetting(migrated, "LevelTimerResetOnDeath", nameof(AutoResetAfterDeath));
+            RenameSetting(migrated, "AutoResetAfterDeath", nameof(DeathReset));
+            RenameSetting(migrated, "LevelTimerResetOnDeath", nameof(DeathReset));
+            RenameSetting(migrated, "SplitTimeOnly", nameof(SplitsTimeOnly));
             using (var reader = migrated.CreateReader())
             {
                 var settings = (HelperSettings)new DataContractJsonSerializer(typeof(HelperSettings)).ReadObject(reader);
@@ -238,6 +247,7 @@ namespace Crash.Helper
             StartupLevel = DefaultStartupLevel;
             LevelTimerDisplayPosition = TimerDisplayPosition.Right;
             LevelTimerSplit = LevelTimerSplitTriggers.All;
+            SegmentTime = true;
             ChangeLogEnabled = ChangeLogHotkeyOnly = true;
             ChangeLogDisplayTime = 3;
             CameraMoveWithPitch = true;
@@ -255,6 +265,9 @@ namespace Crash.Helper
         [OnDeserialized]
         private void UpgradeSavedSettings(StreamingContext context)
         {
+            if (LevelTimerSplitVersion < 1) LevelTimerSplit |= LevelTimerSplitTriggers.Teleport | LevelTimerSplitTriggers.Maskform;
+            if (LevelTimerSplitVersion < 2) LevelTimerSplit |= LevelTimerSplitTriggers.ClearTime;
+            LevelTimerSplitVersion = 2;
             ChangeLogDisplayTime = Math.Max(1, Math.Min(10, ChangeLogDisplayTime));
             if (ChangeLogDisplayPosition != TimerDisplayPosition.Right) ChangeLogDisplayPosition = TimerDisplayPosition.Left;
             // Previous settings stored the four corner values. Keep the corresponding side.

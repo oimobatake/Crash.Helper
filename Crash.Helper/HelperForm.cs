@@ -209,10 +209,11 @@ namespace Crash.Helper
         private void RefreshLevelTimer()
         {
             levelTimer.Configure(memory.LoadMap.Process, memory.Profile, practiceControl.LevelTimerEnabled,
-                settings.LevelTimerSplit, settings.AutoResetAfterDeath);
+                settings.LevelTimerSplit, settings.DeathReset);
             enabledDisplay.Refresh(memory.LoadMap.Process, memory.Profile, settings.EnabledDisplayPosition,
-                levelTimer.Display, settings.LevelTimerDisplayPosition, settings.SingleSplitTimeDisplay, settings.SplitTimeOnly,
-                changeLog.CurrentText, settings.ChangeLogDisplayPosition);
+                levelTimer.Display, settings.LevelTimerDisplayPosition, settings.SingleSplitTimeDisplay, settings.SplitsTimeOnly,
+                settings.SegmentTime, (settings.LevelTimerSplit & LevelTimerSplitTriggers.ClearTime) != 0,
+                changeLog.CurrentMessages, settings.ChangeLogDisplayPosition);
         }
 
         private void RefreshLogContext(string map = null, bool? loading = null)

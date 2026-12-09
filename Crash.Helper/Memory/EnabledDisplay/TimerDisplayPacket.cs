@@ -9,10 +9,11 @@ namespace Crash.Helper.Memory
         internal const int TextOffset = 0, Revision = 4, Alignment = 8, Style = 12, X = 16, Y = 20, Width = 24, Height = 28;
         internal const int LegacyStyle = 0, TrialColors = 1, TrialFont = 2, ChangeLogStyle = 3;
         internal const int RightSide = 4;
-        private const int PartsPerRow = 6, TextSize = 32, ChangeTextSize = 128;
-        internal const int MaxParts = PartsPerRow * (1 + LevelTimerDisplay.MaxSplits) + 1;
+        private const int MaxPartsPerRow = 11, TextSize = 32, ChangeTextSize = 128;
+        internal const int MaxParts = 6 + MaxPartsPerRow * (1 + LevelTimerDisplay.MaxSplits) + ChangeLog.MaxVisibleLines;
         private const int TextStart = Entries + MaxParts * EntrySize;
-        internal const int Size = TextStart + MaxParts * TextSize + ChangeTextSize;
+        private const int ChangeTextStart = TextStart + MaxParts * TextSize;
+        internal const int Size = ChangeTextStart + ChangeLog.MaxVisibleLines * ChangeTextSize;
         private const float TimerMargin = 64f, MainRowHeight = 42f, SplitRowHeight = 34f;
         private const float MainTextHeight = 36f, SplitTextHeight = 28f, MaxHeight = 880f;
         private const int LeftAligned = 0, RightAligned = 1, Centered = 2;
@@ -34,32 +35,35 @@ namespace Crash.Helper.Memory
         private readonly string[] previous = new string[MaxParts];
         private readonly int[] revisions = new int[MaxParts];
 
-        internal byte[] Build(TimerDisplayPosition side, LevelTimerDisplay display, bool singleSplit, bool splitOnly,
-            string changeText, TimerDisplayPosition changeSide)
+        internal byte[] Build(TimerDisplayPosition side, LevelTimerDisplay display, bool singleSplit, bool splitOnly, bool segmentTime, bool clearTime,
+            string[] changeMessages, TimerDisplayPosition changeSide)
         {
             var packet = new byte[Size];
-            bool showChange = !string.IsNullOrEmpty(changeText);
-            int index = display == null ? 0 : WriteTimer(packet, side, display, singleSplit, splitOnly,
-                showChange && side == changeSide ? TimerMargin + MainRowHeight : TimerMargin);
-            if (showChange)
+            bool sharedSide = side == changeSide;
+            int changeCount = Math.Min(changeMessages?.Length ?? 0, sharedSide ? 1 : ChangeLog.MaxVisibleLines);
+            int index = display == null ? 0 : WriteTimer(packet, side, display, singleSplit, splitOnly, segmentTime, clearTime,
+                sharedSide ? TimerMargin + MainRowHeight : TimerMargin);
+            if (changeCount != 0)
             {
                 const float width = 900f;
                 bool right = changeSide == TimerDisplayPosition.Right;
                 float x = right ? -EnabledDisplayCode.HorizontalMargin - width : EnabledDisplayCode.HorizontalMargin;
-                Write(packet, index++, changeText, ChangeLogStyle, x, TimerMargin, width, MainTextHeight,
-                    right ? RightSide | RightAligned : LeftAligned);
+                int alignment = right ? RightSide | RightAligned : LeftAligned;
+                for (int row = 0; row < changeCount; row++)
+                    Write(packet, index++, changeMessages[row], ChangeLogStyle, x, TimerMargin + row * MainRowHeight,
+                        width, MainTextHeight, alignment, row);
             }
             BitConverter.GetBytes(index).CopyTo(packet, Count);
             return packet;
         }
 
         private int WriteTimer(byte[] packet, TimerDisplayPosition side, LevelTimerDisplay display,
-            bool singleSplit, bool splitOnly, float timerY)
+            bool singleSplit, bool splitOnly, bool segmentTime, bool clearTime, float timerY)
         {
             bool right = side == TimerDisplayPosition.Right;
             int sideFlag = right ? RightSide : 0;
             var splits = display.Splits;
-            bool showClearTime = splitOnly && display.Finished;
+            bool showClearTime = clearTime && display.Finished;
             int first = 0;
             if (singleSplit) first = showClearTime ? splits.Length : Math.Max(0, splits.Length - 1);
             int splitCount = splits.Length - first;
@@ -83,18 +87,28 @@ namespace Crash.Helper.Memory
                 splitMinuteDigits = Math.Max(splitMinuteDigits, splits[i].Time.IndexOf(':'));
             if (showClearTime) splitMinuteDigits = Math.Max(splitMinuteDigits, display.Time.IndexOf(':'));
             var splitColumns = new TimeColumns(splitMinuteDigits, 32f, 7f, separatorOverlap: 2f);
-            const float nameWidth = 178f, splitTimeOffset = nameWidth + 8f;
-            float splitX = Left(splitTimeOffset + splitColumns.Width);
+            const float nameWidth = 178f;
+            float gap = segmentTime ? 14f : 8f;
+            // Compact the label-to-time spacing while retaining the anchored edge.
+            float splitTimeOffset = nameWidth + gap - (segmentTime ? 24f : 0f);
+            float columnStep = splitColumns.Width + gap;
+            float splitX = Left(splitTimeOffset + splitColumns.Width + (segmentTime ? columnStep : 0));
 
             void WriteSplit(LevelTimerSplit split, int row)
             {
                 float y = timerY + (mainHeight + row * SplitRowHeight) * scale;
                 Write(packet, index++, split.Name, TrialColors, splitX, y, nameWidth * scale, SplitTextHeight * scale, sideFlag | LeftAligned);
-                WriteTime(packet, ref index, split.Time, LegacyStyle, splitColumns, splitX + splitTimeOffset * scale, y, scale, sideFlag);
+                float timeX = splitX + splitTimeOffset * scale;
+                if (segmentTime)
+                {
+                    WriteTime(packet, ref index, split.Segment, LegacyStyle, splitColumns, timeX, y, scale, sideFlag);
+                    timeX += columnStep * scale;
+                }
+                WriteTime(packet, ref index, split.Time, LegacyStyle, splitColumns, timeX, y, scale, sideFlag);
             }
 
             for (int i = first; i < splits.Length; i++) WriteSplit(splits[i], i - first);
-            if (showClearTime) WriteSplit(new LevelTimerSplit("Clear Time", display.Time), splitCount);
+            if (showClearTime) WriteSplit(new LevelTimerSplit("Clear Time", display.Time, display.FinalSegment ?? display.Time), splitCount);
             return index;
         }
 
@@ -118,7 +132,8 @@ namespace Crash.Helper.Memory
             Write(packet, index++, time.Substring(colon + 4), style, x, y, pair, height, alignment);
         }
 
-        private void Write(byte[] packet, int index, string text, int style, float x, float y, float width, float height, int alignment)
+        private void Write(byte[] packet, int index, string text, int style, float x, float y, float width, float height, int alignment,
+            int changeRow = -1)
         {
             if (previous[index] != text)
             {
@@ -126,8 +141,8 @@ namespace Crash.Helper.Memory
                 if (++revisions[index] == 0) revisions[index]++;
             }
             int entry = Entries + index * EntrySize;
-            int textOffset = style == ChangeLogStyle ? Size - ChangeTextSize : TextStart + index * TextSize;
-            int maxLength = (style == ChangeLogStyle ? ChangeTextSize : TextSize) - 1;
+            int textOffset = changeRow >= 0 ? ChangeTextStart + changeRow * ChangeTextSize : TextStart + index * TextSize;
+            int maxLength = (changeRow >= 0 ? ChangeTextSize : TextSize) - 1;
             Encoding.ASCII.GetBytes(text, 0, Math.Min(text.Length, maxLength), packet, textOffset);
             BitConverter.GetBytes(textOffset).CopyTo(packet, entry + TextOffset);
             BitConverter.GetBytes(revisions[index]).CopyTo(packet, entry + Revision);

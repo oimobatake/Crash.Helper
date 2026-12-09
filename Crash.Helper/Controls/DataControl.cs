@@ -108,7 +108,7 @@ namespace Crash.Helper.Controls
         {
             memory.Lives.Write(value);
             RefreshLives(value);
-            changeLog?.Record("Lives: " + value);
+            changeLog?.RecordValue("Lives", value);
         }
 
         private void freezeLivesCheckbox_CheckedChanged(object sender, EventArgs e)

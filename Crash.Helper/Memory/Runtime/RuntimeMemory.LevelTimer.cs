@@ -28,12 +28,19 @@ namespace Crash.Helper.Memory.Runtime
     internal sealed class LevelTimerCompletion
     {
         internal readonly List<RuntimeGuard> Guards = new List<RuntimeGuard>();
-        internal readonly List<RuntimeGuard> Counters = new List<RuntimeGuard>();
+        internal readonly Dictionary<long, (RuntimeGuard Session, RuntimeGuard Counter)> Counters =
+            new Dictionary<long, (RuntimeGuard, RuntimeGuard)>();
         internal readonly List<LevelTimerGoal> Goals = new List<LevelTimerGoal>();
-        internal readonly Dictionary<long, long[]> GoalEntities = new Dictionary<long, long[]>();
+        internal readonly List<LevelTimerTeleporter> Teleporters = new List<LevelTimerTeleporter>();
+        internal readonly Dictionary<long, (long Entity, bool SpawnsRoadSign, string Name)[]> GoalEntities =
+            new Dictionary<long, (long, bool, string)[]>();
+        internal readonly Dictionary<(string Directory, string Entity), bool> BonusPadStates =
+            new Dictionary<(string, string), bool>();
         internal string Map;
-        internal long TrialProject, TrialResults, NextTrialScan, NextGoalScan;
+        internal long StorySavedSlot, StorySessionSlots, TrialProject, TrialFinalTime, TrialResultText, NextTrialScan, NextGoalScan;
         internal readonly List<RuntimeGuard> TrialGuards = new List<RuntimeGuard>();
+        internal DeathAnimationVariable TrialActive, BonusRoundActive;
+        internal bool SawTrial, TrialResultsWereHidden;
     }
 
     internal sealed partial class RuntimeMemory
@@ -101,30 +108,63 @@ namespace Crash.Helper.Memory.Runtime
             return position.All(Finite) && bolt == 0 ? position : null;
         }
 
-        internal LevelTimerCompletion BindLevelTimerCompletion(string map, LevelTimerCompletion existing)
+        internal LevelTimerCompletion BindLevelTimerCompletion(string map, LevelTimerCompletion existing, bool trackTeleports)
         {
             var watch = existing ?? new LevelTimerCompletion { Map = map };
-            if (watch.Counters.Count == 0) BindStoryCompletion(watch);
-            RefreshLevelTimerGoals(watch);
+            // Each source can become available at a different point during streaming.
+            try { BindStoryCompletion(watch); }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { }
+            try { RefreshLevelTimerGoals(watch, trackTeleports); }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { }
+            if (map.StartsWith("crash1/", StringComparison.OrdinalIgnoreCase) &&
+                (watch.BonusRoundActive == null || !Matches(watch.BonusRoundActive.Guards)))
+            {
+                watch.BonusRoundActive = null;
+                try { watch.BonusRoundActive = FindBonusRoundActive(); }
+                catch (Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
+            if (watch.TrialActive == null || !Matches(watch.TrialActive.Guards))
+            {
+                watch.TrialActive = null;
+                try { watch.TrialActive = FindGameVariable("TimeTrialActive", "CGameBoolVariable"); }
+                catch (Win32Exception) { }
+                catch (InvalidOperationException) { }
+            }
             return watch;
         }
 
+        internal bool IsLevelTimerBonusActive(LevelTimerCompletion watch) =>
+            watch?.BonusRoundActive != null && Matches(watch.BonusRoundActive.Guards) && Number(watch.BonusRoundActive.Address, 1) == 1;
+
         internal bool LevelTimerCompleted(LevelTimerCompletion watch, string currentMap)
         {
+            // The outgoing goal can still be readable after the destination path changes.
+            bool sameStage = string.Equals(currentMap, watch.Map, StringComparison.OrdinalIgnoreCase);
+            if (LevelTimerGoalReached(watch.Goals, sameStage)) return true;
+            if (sameStage && string.Equals(watch.Map, "crash3/l311_dinomight/l311_dinomight", StringComparison.OrdinalIgnoreCase) &&
+                PterodactylCarriesPlayer(PositionSubject())) return true;
+
             if (watch.Counters.Count > 0 && Matches(watch.Guards))
             {
-                foreach (var counter in watch.Counters)
-                    if (Number(counter.Address, 4) > counter.Value) return true;
+                foreach (var entry in watch.Counters.Values)
+                    if (Number(entry.Session.Address) == entry.Session.Value &&
+                        Number(entry.Counter.Address, 4) > entry.Counter.Value) return true;
             }
 
-            if (!string.Equals(currentMap, watch.Map, StringComparison.OrdinalIgnoreCase)) return false;
-            return LevelTimerGoalReached(watch.Goals) || LevelTimerTrialResults(watch);
+            return sameStage && LevelTimerTrialResults(watch);
         }
 
         private void BindStoryCompletion(LevelTimerCompletion watch)
         {
-            var guards = watch.Guards;
-            guards.Clear();
+            if (watch.StorySessionSlots != 0 && Matches(watch.Guards))
+            {
+                ReadStoryCounters(watch);
+                return;
+            }
+            var guards = new List<RuntimeGuard>();
             long system = Pointer(guards, Base + Profile.ZoneInfoSystem);
             Type(system, "CZoneInfoSystem");
             long list = Pointer(guards, system + 0x28);
@@ -141,32 +181,57 @@ namespace Crash.Helper.Memory.Runtime
                 var saveFields = Fields(save);
                 if (!saveFields.TryGetValue("_savedData", out int saved) ||
                     !saveFields.TryGetValue("_sessionData", out int sessions)) return;
-                ReadStoryCounter(watch, save + saved);
-                for (int i = 0; i < 12; i++) ReadStoryCounter(watch, save + sessions + i * 8L);
+                if (!Matches(guards)) return;
+                if (watch.StorySessionSlots != save + sessions) watch.Counters.Clear();
+                watch.Guards.Clear();
+                watch.Guards.AddRange(guards);
+                watch.StorySavedSlot = save + saved;
+                watch.StorySessionSlots = save + sessions;
+                ReadStoryCounters(watch);
                 return;
             }
         }
 
-        private void ReadStoryCounter(LevelTimerCompletion watch, long slot)
+        private void ReadStoryCounters(LevelTimerCompletion watch)
         {
-            long session = Pointer(watch.Guards, slot, allowMissing: true);
+            ReadStoryCounter(watch, watch.StorySavedSlot, Number(watch.StorySavedSlot));
+            const int sessionCount = 17;
+            byte[] sessions = Read(watch.StorySessionSlots, sessionCount * 8);
+            for (int i = 0; i < sessionCount; i++)
+                ReadStoryCounter(watch, watch.StorySessionSlots + i * 8L, BitConverter.ToInt64(sessions, i * 8));
+        }
+
+        private void ReadStoryCounter(LevelTimerCompletion watch, long slot, long session)
+        {
+            if (watch.Counters.TryGetValue(slot, out var entry) && entry.Session.Value == session) return;
+            watch.Counters.Remove(slot);
             if (session == 0 || TypeName(session) != "CZoneInfoUserSession" ||
                 !Fields(session).TryGetValue("_storyModeLevelCompletions", out int field)) return;
             long address = session + field;
-            if (!watch.Counters.Any(counter => counter.Address == address))
-                watch.Counters.Add(new RuntimeGuard(address, Number(address, 4), 4));
+            watch.Counters.Add(slot, (new RuntimeGuard(slot, session), new RuntimeGuard(address, Number(address, 4), 4)));
         }
 
         private bool LevelTimerTrialResults(LevelTimerCompletion watch)
         {
-            if (watch.TrialResults != 0 && Matches(watch.TrialGuards))
-                return (Number(watch.TrialProject + 0x34, 1) & 0x30) == 0x20 &&
-                    (Number(watch.TrialResults + 0x10, 4) & 0x4900) == 0;
+            if (watch.TrialActive == null || !Matches(watch.TrialActive.Guards)) return false;
+            bool active = Number(watch.TrialActive.Address, 1) == 1;
+            if (active) watch.SawTrial = true;
+            if (!watch.SawTrial) return false;
+
+            bool? visible = ReadTrialResults(watch);
+            if (active && visible == false) watch.TrialResultsWereHidden = true;
+            return visible == true && watch.TrialResultsWereHidden;
+        }
+
+        private bool? ReadTrialResults(LevelTimerCompletion watch)
+        {
+            if (watch.TrialProject != 0 && Matches(watch.TrialGuards))
+                return TrialResultsVisible(watch);
 
             long now = Stopwatch.GetTimestamp();
-            if (now < watch.NextTrialScan) return false;
+            if (now < watch.NextTrialScan) return null;
             watch.NextTrialScan = now + Stopwatch.Frequency / 5;
-            watch.TrialResults = 0;
+            watch.TrialProject = 0;
             var guards = watch.TrialGuards;
             guards.Clear();
             long gui = Number(Base + Profile.Loading[0]);
@@ -180,26 +245,48 @@ namespace Crash.Helper.Memory.Runtime
             for (int i = 0; i < entries.Length; i++)
             {
                 long project = entries[i];
-                if (project == 0 || (Number(project + 0x34, 1) & 0x30) != 0x20) continue;
+                if (project == 0 || !TrialProjectVisible(project)) continue;
                 long root = Number(project + 0x10);
                 if (root == 0) continue;
-                long results = FindTrialResults(root);
+                long results = FindTrialPlaceable(root, "[Result]");
                 if (results == 0) continue;
+                long finalTime = FindTrialPlaceable(results, "FinalTime");
+                long resultsPanel = FindTrialPlaceable(results, "Results_Container");
+                if (finalTime == 0 || resultsPanel == 0) continue;
+                long resultText = FindTrialPlaceable(resultsPanel, "Display_Text");
+                if (resultText == 0) continue;
+                Capture(guards, gui + 0x30);
                 Capture(guards, context + 0x48);
                 Capture(guards, projects + 0x20);
                 if (Capture(guards, entriesAddress + i * 8L) != project || Capture(guards, project + 0x10) != root)
                     return false;
-                Capture(guards, results);
+                Capture(guards, finalTime);
+                Capture(guards, resultText);
                 watch.TrialProject = project;
-                watch.TrialResults = results;
-                return (Number(results + 0x10, 4) & 0x4900) == 0;
+                watch.TrialFinalTime = finalTime;
+                watch.TrialResultText = resultText;
+                return TrialResultsVisible(watch);
             }
             return false;
         }
 
-        private long FindTrialResults(long root)
+        private bool TrialProjectVisible(long project)
         {
-            // TimeTrial.igz contains both the running clock and this initially hidden results panel.
+            long flags = Number(project + 0x34, 1);
+            return (flags & 0x10) == 0 && (flags & 0x22) != 0;
+        }
+
+        private bool TrialResultsVisible(LevelTimerCompletion watch) => TrialProjectVisible(watch.TrialProject) &&
+            (TrialTextVisible(watch.TrialFinalTime) || TrialTextVisible(watch.TrialResultText));
+
+        private bool TrialTextVisible(long text)
+        {
+            // The container already exists during the run. The results animation fades these labels in from zero.
+            return (Number(text + 0x10, 4) & 0x4900) == 0 && BitConverter.ToSingle(Read(text + 0xD0, 4), 0) > 0f;
+        }
+
+        private long FindTrialPlaceable(long root, string target)
+        {
             var pending = new Queue<long>();
             pending.Enqueue(root);
             for (int remaining = 320; pending.Count > 0 && remaining > 0; remaining--)
@@ -207,7 +294,7 @@ namespace Crash.Helper.Memory.Runtime
                 long placeable = pending.Dequeue();
                 if (placeable == 0) continue;
                 long name = Number(placeable + 0x30);
-                if (name != 0 && Text(name) == "Results_Container") return placeable;
+                if (name != 0 && Text(name) == target) return placeable;
                 long children = Number(placeable + 0x50);
                 if (children == 0) continue;
                 foreach (long child in List(children, new List<RuntimeGuard>(), 128, false)) pending.Enqueue(child);

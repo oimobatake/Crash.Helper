@@ -69,12 +69,12 @@ namespace Crash.Helper.Memory.Runtime
         };
 
         internal DeathAnimationVariable FindDeathAnimationDuration() =>
-            FindDeathAnimationVariable("Crash_Death_DurationOverride", "CGameFloatVariable");
+            FindGameVariable("Crash_Death_DurationOverride", "CGameFloatVariable");
 
         internal DeathAnimationVariable FindBonusRoundActive() =>
-            FindDeathAnimationVariable("BonusRoundActive", "CGameBoolVariable");
+            FindGameVariable("BonusRoundActive", "CGameBoolVariable");
 
-        private DeathAnimationVariable FindDeathAnimationVariable(string variable, string definitionType)
+        private DeathAnimationVariable FindGameVariable(string variable, string definitionType)
         {
             var result = new DeathAnimationVariable();
             var guards = result.Guards;
