@@ -101,20 +101,14 @@ namespace Crash.Helper.Controls
         }
         */
 
-        private void livesUpButton_Click(object sender, EventArgs e)
+        private void livesUpButton_Click(object sender, EventArgs e) => WriteLives(memory.Lives.Read() + 1);
+        private void livesDownButton_Click(object sender, EventArgs e) => WriteLives(memory.Lives.Read() - 1);
+
+        private void WriteLives(int value)
         {
-            int newLives = memory.Lives.Read() + 1;
-
-            memory.Lives.Write(newLives);
-            RefreshLives(newLives);
-        }
-
-        private void livesDownButton_Click(object sender, EventArgs e)
-        {
-            int newLives = memory.Lives.Read() - 1;
-
-            memory.Lives.Write(newLives);
-            RefreshLives(newLives);
+            memory.Lives.Write(value);
+            RefreshLives(value);
+            changeLog?.Record("Lives: " + value);
         }
 
         private void freezeLivesCheckbox_CheckedChanged(object sender, EventArgs e)
@@ -315,12 +309,29 @@ namespace Crash.Helper.Controls
         {
             if (!Enabled || !memory.ProcessHooked) return;
             storedLives = value;
-            memory.Lives.Write(value);
-            RefreshLives(value);
+            WriteLives(value);
         }
 
-        public void ToggleFreezeLives() { if (Enabled) freezeLivesCheckbox.Checked = !freezeLivesCheckbox.Checked; }
-        public void ToggleFreezeMasks() { if (Enabled) freezeMasksCheckbox.Checked = !freezeMasksCheckbox.Checked; }
+        private ChangeLog changeLog;
+
+        internal void AttachChangeLog(ChangeLog log)
+        {
+            changeLog = log;
+            log.Track(freezeLivesCheckbox);
+            log.Track(freezeMasksCheckbox);
+            log.Track(levelLockCheckbox);
+            log.Track(secretLevelCheckbox);
+        }
+
+        public void ToggleFreezeLives() => ToggleWithLog(freezeLivesCheckbox);
+        public void ToggleFreezeMasks() => ToggleWithLog(freezeMasksCheckbox);
+
+        private void ToggleWithLog(CheckBox checkBox)
+        {
+            if (!checkBox.Enabled) return;
+            checkBox.Checked = !checkBox.Checked;
+            changeLog?.Record(checkBox);
+        }
 
         private void StopAllTimers()
         {

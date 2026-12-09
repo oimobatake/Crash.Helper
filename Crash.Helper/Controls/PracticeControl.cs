@@ -21,6 +21,7 @@ namespace Crash.Helper.Controls
         private GameMemoryProfile profile;
         private bool closing;
         private bool updateSuspended;
+        private ChangeLog changeLog;
         internal event Action<bool> FadeWriteDisabledChanged;
         internal bool LevelTimerEnabled => levelTimer.Enabled && levelTimer.Checked;
         internal bool AutoLevelRestartEnabled => autoLevelRestart.Enabled && autoLevelRestart.Checked;
@@ -74,9 +75,20 @@ namespace Crash.Helper.Controls
         internal void ToggleLevelTimer() => Toggle(levelTimer);
         internal void ToggleFade() => Toggle(disableFade);
 
+        internal void AttachChangeLog(ChangeLog log)
+        {
+            changeLog = log;
+            log.Track(autoLevelRestart);
+            log.Track(instantRespawn);
+            log.Track(levelTimer);
+            log.Track(disableFade);
+        }
+
         private void Toggle(CheckBox option)
         {
-            if (option.Enabled && !closing && !updateSuspended) option.Checked = !option.Checked;
+            if (!option.Enabled || closing || updateSuspended) return;
+            option.Checked = !option.Checked;
+            changeLog?.Record(option);
         }
 
         private async void Configure()

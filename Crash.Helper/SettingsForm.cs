@@ -94,6 +94,7 @@ namespace Crash.Helper
             splitTimeOnly.CheckedChanged += (s, e) => draft.SplitTimeOnly = splitTimeOnly.Checked;
             timerLayout.Controls.Add(splitTimeOnly);
             AddSplitSettings(timerLayout);
+            AddChangeLogSettings(groups);
             helperPage.Controls.Add(groups);
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8) };
             save = new Button { Text = "Save", Size = new Size(75, 25), Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -156,14 +157,16 @@ namespace Crash.Helper
         private void AddSplitSettings(FlowLayoutPanel layout)
         {
             var rows = AddSettingsGroup(layout, "Split");
-            AddSplitOption(rows, LevelTimerSplitTriggers.PassCheckpointCrates, "Pass the Checkpoint Crates");
-            AddSplitOption(rows, LevelTimerSplitTriggers.BreakCheckpointCrates, "Break the Checkpoint Crates");
-            AddSplitOption(rows, LevelTimerSplitTriggers.CollectCrystals, "Collect the Crystals");
-            AddSplitOption(rows, LevelTimerSplitTriggers.CollectGems, "Collect the Gems");
-            AddSplitOption(rows, LevelTimerSplitTriggers.StepOnPlatforms, "Step on the Platforms");
+            var columns = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = Padding.Empty };
+            rows.Controls.Add(columns);
+            AddSplitOption(columns, LevelTimerSplitTriggers.PassCheckpointCrates, "Pass the Checkpoint Crates");
+            AddSplitOption(columns, LevelTimerSplitTriggers.BreakCheckpointCrates, "Break the Checkpoint Crates");
+            AddSplitOption(columns, LevelTimerSplitTriggers.CollectCrystals, "Collect the Crystals");
+            AddSplitOption(columns, LevelTimerSplitTriggers.CollectGems, "Collect the Gems");
+            AddSplitOption(columns, LevelTimerSplitTriggers.StepOnPlatforms, "Step on the Platforms");
         }
 
-        private void AddSplitOption(FlowLayoutPanel rows, LevelTimerSplitTriggers trigger, string label)
+        private void AddSplitOption(TableLayoutPanel columns, LevelTimerSplitTriggers trigger, string label)
         {
             var option = new CheckBox { Text = label, AutoSize = true, Checked = (draft.LevelTimerSplit & trigger) != 0 };
             option.CheckedChanged += (s, e) =>
@@ -171,7 +174,32 @@ namespace Crash.Helper
                 if (option.Checked) draft.LevelTimerSplit |= trigger;
                 else draft.LevelTimerSplit &= ~trigger;
             };
-            rows.Controls.Add(option);
+            int index = columns.Controls.Count;
+            columns.Controls.Add(option, index % 2, index / 2);
+        }
+
+        private void AddChangeLogSettings(FlowLayoutPanel groups)
+        {
+            var layout = AddSettingsGroup(groups, "Change Log", HotkeyControl.MinimumGroupWidth);
+            var enabled = new CheckBox { Text = "Change Log", AutoSize = true, Checked = draft.ChangeLogEnabled };
+            enabled.CheckedChanged += (s, e) => draft.ChangeLogEnabled = enabled.Checked;
+            layout.Controls.Add(enabled);
+
+            var durationRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+            durationRow.Controls.Add(new Label { Text = "Display time", AutoSize = true, Anchor = AnchorStyles.Left });
+            var duration = new NumericUpDown { Minimum = 1, Maximum = 10, Value = draft.ChangeLogDisplayTime, Width = 58, AccessibleName = "Display time" };
+            duration.ValueChanged += (s, e) => draft.ChangeLogDisplayTime = (int)duration.Value;
+            duration.Enter += (s, e) => manager.SetEditing(true);
+            duration.Leave += (s, e) => manager.SetEditing(false);
+            durationRow.Controls.Add(duration);
+            durationRow.Controls.Add(new Label { Text = "seconds", AutoSize = true, Anchor = AnchorStyles.Left });
+            layout.Controls.Add(durationRow);
+
+            var hotkeyOnly = new CheckBox { Text = "Hotkey only", AutoSize = true, Checked = draft.ChangeLogHotkeyOnly };
+            hotkeyOnly.CheckedChanged += (s, e) => draft.ChangeLogHotkeyOnly = hotkeyOnly.Checked;
+            layout.Controls.Add(hotkeyOnly);
+            AddDisplayPosition(layout, "Change Log display position", (int)draft.ChangeLogDisplayPosition,
+                position => draft.ChangeLogDisplayPosition = (TimerDisplayPosition)position, "Left", "Right");
         }
 
         private void AddDisplayPosition(FlowLayoutPanel layout, string label, int selected, Action<int> setPosition, params string[] choices)

@@ -20,8 +20,8 @@ namespace Crash.Helper
                 new Hotkey("Set lives to 99", KeyModifiers.None, 0, () => data.SetLives(99)),
                 new Hotkey("Mask +1", KeyModifiers.None, 0, () => data.ChangeMasks(1)),
                 new Hotkey("Mask -1", KeyModifiers.None, 0, () => data.ChangeMasks(-1)),
-                new Hotkey("Freeze lives", KeyModifiers.None, 0, data.ToggleFreezeLives),
-                new Hotkey("Freeze masks", KeyModifiers.None, 0, data.ToggleFreezeMasks));
+                new Hotkey("Freeze Lives", KeyModifiers.None, 0, data.ToggleFreezeLives),
+                new Hotkey("Freeze Masks", KeyModifiers.None, 0, data.ToggleFreezeMasks));
             AddGroup("Level",
                 new Hotkey("Level Restart", KeyModifiers.None, 0, levels.RestartSelectedLevel),
                 new Hotkey("Launch Game", KeyModifiers.None, 0, levels.LaunchSelectedLevel),

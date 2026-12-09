@@ -46,6 +46,7 @@ namespace Crash.Helper.Input
         internal Func<bool> AdvancedControlsEnabled { get; set; } = () => true;
         internal Func<bool> AdvancedInputBlocked { get; set; } = () => false;
         internal Func<Hotkey[], ISet<Hotkey>> CombinedActions { get; set; }
+        internal Action<Action> RunAction { get; set; } = action => action();
         private bool Allows(Hotkey action)
         {
             if (action.Group != "Position" && action.Group != "Camera") return true;
@@ -91,6 +92,7 @@ namespace Crash.Helper.Input
                 { "Freeze XYZ", "Control XYZ" }, { "Freeze YawPitch", "Control YawPitch" },
                 { "Level Lock / Stop Lock", "Level Lock" },
                 { "Secret level", "Secret Level" }, { "Instant respawn", "Instant Respawn" },
+                { "Freeze lives", "Freeze Lives" }, { "Freeze masks", "Freeze Masks" },
                 { "Camera Follow player", "Follow Player" }, { "Orbit Player", "Orbit Camera" },
                 { "Camera Orbit player", "Orbit Camera" },
                 { "Camera Orbit H -5", "Orbit Horizontal -" }, { "Camera Orbit H +5", "Orbit Horizontal +" },
@@ -245,12 +247,15 @@ namespace Crash.Helper.Input
                 if (pendingGeneration != generation || !IsActive || !CanUseHotkeys) return;
                 var actions = matches.Where(h => !h.CameraSpeedBoost && !h.PositionSpeedBoost &&
                     (!h.RepeatWhileHeld || (h.CameraAxis < 0 && h.PositionAxis < 0)) && Allows(h)).ToArray();
-                var handled = CombinedActions?.Invoke(actions);
-                foreach (var hotkey in actions)
+                RunAction(() =>
                 {
-                    if (pendingGeneration != generation || !IsActive || !CanUseHotkeys) return;
-                    if ((handled == null || !handled.Contains(hotkey)) && Allows(hotkey)) hotkey.Callback();
-                }
+                    var handled = CombinedActions?.Invoke(actions);
+                    foreach (var hotkey in actions)
+                    {
+                        if (pendingGeneration != generation || !IsActive || !CanUseHotkeys) return;
+                        if ((handled == null || !handled.Contains(hotkey)) && Allows(hotkey)) hotkey.Callback();
+                    }
+                });
             });
         }
 
@@ -277,7 +282,7 @@ namespace Crash.Helper.Input
                     (!nextRepeat.TryGetValue(action, out long next) || repeatClock.ElapsedMilliseconds >= next))
                 {
                     nextRepeat[action] = repeatClock.ElapsedMilliseconds + action.RepeatIntervalMilliseconds;
-                    action.Callback();
+                    RunAction(action.Callback);
                 }
             }
             PublishMovement();

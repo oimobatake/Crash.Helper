@@ -15,6 +15,7 @@ namespace Crash.Helper
             hotkeyManager.SetReady(false);
             refreshTimer.Stop();
             loadingTimer.Stop();
+            changeLog.Clear();
             levelTimer.Stop();
             autoLevelRestart.Dispose();
             // Stop workers and restore injected instructions before showing a modal dialog.

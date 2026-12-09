@@ -92,7 +92,7 @@
             this.freezeLivesCheckbox.Name = "freezeLivesCheckbox";
             this.freezeLivesCheckbox.Size = new System.Drawing.Size(86, 16);
             this.freezeLivesCheckbox.TabIndex = 12;
-            this.freezeLivesCheckbox.Text = "Freeze lives";
+            this.freezeLivesCheckbox.Text = "Freeze Lives";
             this.freezeLivesCheckbox.UseVisualStyleBackColor = true;
             this.freezeLivesCheckbox.CheckedChanged += new System.EventHandler(this.freezeLivesCheckbox_CheckedChanged);
             // 
@@ -177,7 +177,7 @@
             this.freezeMasksCheckbox.Name = "freezeMasksCheckbox";
             this.freezeMasksCheckbox.Size = new System.Drawing.Size(95, 16);
             this.freezeMasksCheckbox.TabIndex = 15;
-            this.freezeMasksCheckbox.Text = "Freeze masks";
+            this.freezeMasksCheckbox.Text = "Freeze Masks";
             this.freezeMasksCheckbox.UseVisualStyleBackColor = true;
             this.freezeMasksCheckbox.CheckedChanged += new System.EventHandler(this.freezeMasksCheckbox_CheckedChanged);
             // 

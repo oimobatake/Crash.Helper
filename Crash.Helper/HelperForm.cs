@@ -32,6 +32,7 @@ namespace Crash.Helper
         private readonly Timer loadingTimer = new Timer { Interval = 33 };
         private readonly Timer launchAvailabilityTimer = new Timer { Interval = 500 };
         private readonly HelperSettings settings;
+        private readonly ChangeLog changeLog;
         private readonly Button settingsButton;
         private readonly Button advancedButton;
         private readonly FlowLayoutPanel rightColumn;
@@ -55,6 +56,7 @@ namespace Crash.Helper
                 settings = new HelperSettings();
             }
             this.memory = memory ?? throw new ArgumentNullException(nameof(memory));
+            changeLog = new ChangeLog(settings);
             dataControl = new DataControl(memory);
             levelRestart = new LevelRestart(memory);
             autoLevelRestart = new AutoLevelRestartService(RequestAutoLevelRestart);
@@ -82,6 +84,11 @@ namespace Crash.Helper
             cameraControl = new CameraControl { IsLoading = () => memory.IsLoading, PlayerPosition = positionControl.ReadPlayerPosition };
             positionControl.ResetCameraAfterTeleport = cameraControl.ResetForPositionTeleportAsync;
             practiceControl = new PracticeControl();
+            dataControl.AttachChangeLog(changeLog);
+            levelSelector.AttachChangeLog(changeLog);
+            positionControl.AttachChangeLog(changeLog);
+            cameraControl.AttachChangeLog(changeLog);
+            practiceControl.AttachChangeLog(changeLog);
             practiceControl.FadeWriteDisabledChanged += positionControl.SetFadeWriteDisabled;
             hotkeyManager = new HotkeyManager(HelperHotkeyActions.Create(memory, dataControl, levelSelector, positionControl, cameraControl, practiceControl), settings,
                 () => memory.ProcessHooked, action => { if (!IsDisposed && IsHandleCreated) BeginInvoke(action); },
@@ -89,6 +96,7 @@ namespace Crash.Helper
             hotkeyManager.AdvancedControlsEnabled = () => advancedAvailable;
             hotkeyManager.AdvancedInputBlocked = () => LoadingMemory.Read(memory.LoadMap.Process, memory.Profile?.Camera?.PauseMenu);
             hotkeyManager.CombinedActions = cameraControl.HandleCombinedHotkeys;
+            hotkeyManager.RunAction = changeLog.RunHotkey;
             cameraControl.EditingChanged += hotkeyManager.SetEditing;
             positionControl.EditingChanged += hotkeyManager.SetEditing;
             hotkeyManager.PositionMovementChanged += positionControl.SetMovement;
@@ -102,6 +110,7 @@ namespace Crash.Helper
             settingsButton.Click += (s, e) =>
             {
                 using (var window = new SettingsForm(settings, hotkeyManager, memory, () => dataControl.Enabled, processControl.HelperEnabled)) window.ShowDialog(this);
+                if (!settings.ChangeLogEnabled) changeLog.Clear();
                 levelSelector.SetLevelImageVisible(settings.LevelImageEnabled);
                 hotkeyManager.SetEditing(false);
             };
@@ -202,7 +211,8 @@ namespace Crash.Helper
             levelTimer.Configure(memory.LoadMap.Process, memory.Profile, practiceControl.LevelTimerEnabled,
                 settings.LevelTimerSplit, settings.AutoResetAfterDeath);
             enabledDisplay.Refresh(memory.LoadMap.Process, memory.Profile, settings.EnabledDisplayPosition,
-                levelTimer.Display, settings.LevelTimerDisplayPosition, settings.SingleSplitTimeDisplay, settings.SplitTimeOnly);
+                levelTimer.Display, settings.LevelTimerDisplayPosition, settings.SingleSplitTimeDisplay, settings.SplitTimeOnly,
+                changeLog.CurrentText, settings.ChangeLogDisplayPosition);
         }
 
         private void RefreshLogContext(string map = null, bool? loading = null)
@@ -295,6 +305,7 @@ namespace Crash.Helper
             else
             {
                 loadingTimer.Stop();
+                changeLog.Clear();
                 levelTimer.Stop();
                 autoLevelRestart.Dispose();
                 enabledDisplay.Refresh(null, null, settings.EnabledDisplayPosition);

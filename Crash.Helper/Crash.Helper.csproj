@@ -233,6 +233,7 @@
     <Compile Include="Launcher\GameLauncher.cs" />
     <Compile Include="Launcher\XboxGameLauncher.cs" />
     <Compile Include="HelperSettings.cs" />
+    <Compile Include="ChangeLog.cs" />
     <Compile Include="SettingsForm.cs">
       <SubType>Form</SubType>
     </Compile>

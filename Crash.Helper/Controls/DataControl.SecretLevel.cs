@@ -178,6 +178,6 @@ namespace Crash.Helper.Controls
             if (active) memory.SecretLevel.Write(secretLevelSelected ? secretValue : defaultValue);
         }
 
-        public void ToggleSecretLevel() { if (secretLevelCheckbox.Enabled) secretLevelCheckbox.Checked = !secretLevelCheckbox.Checked; }
+        public void ToggleSecretLevel() => ToggleWithLog(secretLevelCheckbox);
     }
 }

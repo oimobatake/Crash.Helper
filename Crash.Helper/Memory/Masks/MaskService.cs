@@ -9,9 +9,18 @@ namespace Crash.Helper.Memory.Masks
     // This worker never waits for WinForms. Input wakes it immediately; readback runs every 8 ms.
     internal sealed class MaskService : IDisposable
     {
+        private sealed class MaskInput
+        {
+            internal readonly int Direction;
+            internal readonly MaskBinding Binding;
+            internal readonly Action<int> Applied;
+            internal MaskInput(int direction, MaskBinding binding, Action<int> applied)
+            { Direction = direction; Binding = binding; Applied = applied; }
+        }
+
         private readonly object gate = new object();
         private readonly AutoResetEvent wake = new AutoResetEvent(false);
-        private readonly Queue<Tuple<int, MaskBinding>> inputs = new Queue<Tuple<int, MaskBinding>>();
+        private readonly Queue<MaskInput> inputs = new Queue<MaskInput>();
         private readonly MaskFreezePolicy policy = new MaskFreezePolicy();
         private readonly Task worker;
         private Process targetProcess;
@@ -100,8 +109,9 @@ namespace Crash.Helper.Memory.Masks
             }
             wake.Set();
         }
-        internal void Change(int amount)
+        internal void Change(int amount, Action<int> applied = null)
         {
+            int? pausedChange = null;
             lock (gate)
             {
                 if (disposed || levelLoading || !latest.CanConfigure) return;
@@ -109,6 +119,7 @@ namespace Crash.Helper.Memory.Masks
                 {
                     int current = pausedTarget.HasValue && pausedBinding.SameScene(latest.Binding) ? pausedTarget.Value : latest.Count;
                     pausedTarget = (int)Math.Max(0L, Math.Min(3L, (long)current + amount));
+                    if (pausedTarget.Value != current) pausedChange = pausedTarget;
                     pausedBinding = latest.Binding;
                     // Paused edits select a final count, so + then - does not briefly trigger a third pickup.
                     revision++; inputs.Clear();
@@ -117,9 +128,11 @@ namespace Crash.Helper.Memory.Masks
                 {
                     if (!latest.Ready || (latest.Invincible && amount > 0)) return;
                     int count = (int)Math.Min(16L, Math.Abs((long)amount));
-                    while (count-- > 0 && inputs.Count < 32) inputs.Enqueue(Tuple.Create(Math.Sign(amount), latest.Binding));
+                    int direction = Math.Sign(amount);
+                    while (count-- > 0 && inputs.Count < 32) inputs.Enqueue(new MaskInput(direction, latest.Binding, applied));
                 }
             }
+            if (pausedChange.HasValue) applied?.Invoke(pausedChange.Value);
             wake.Set();
         }
         internal Task StopAsync()
@@ -173,7 +186,7 @@ namespace Crash.Helper.Memory.Masks
             MaskMemory memory = null; MaskCommandPatch patch = null; MaskBinding previousScene = null;
             MaskBinding appearanceScene = null;
             long appearanceUntil = 0;
-            Tuple<int, MaskBinding> pendingInput = null;
+            MaskInput pendingInput = null;
             int seenRevision = -1; long nextAutomatic = 0; string lastError = null;
             try
             {
@@ -219,11 +232,11 @@ namespace Crash.Helper.Memory.Masks
                                 if (pausedTarget.HasValue && (state.Binding == null || !pausedBinding.SameScene(state.Binding))) ClearPausedTarget();
                             }
                             explicitTarget = false;
-                            if (pendingInput != null && (state.Binding == null || !state.Binding.SameScene(pendingInput.Item2))) pendingInput = null;
+                            if (pendingInput != null && (state.Binding == null || !state.Binding.SameScene(pendingInput.Binding))) pendingInput = null;
                             // Inputs captured in a previous scene never move to the next one.
                             lock (gate)
                             {
-                                while (inputs.Count > 0 && (state.Binding == null || !state.Binding.SameScene(inputs.Peek().Item2))) inputs.Dequeue();
+                                while (inputs.Count > 0 && (state.Binding == null || !state.Binding.SameScene(inputs.Peek().Binding))) inputs.Dequeue();
                             }
                             previousScene = state.Binding; policy.Reset();
                         }
@@ -231,11 +244,14 @@ namespace Crash.Helper.Memory.Masks
                         if (patch != null && patch.Pending)
                         {
                             int completion = state.Ready ? patch.Poll() : patch.Cancel();
+                            var completedInput = completion == 1 ? pendingInput : null;
                             if (completion == 1) pendingInput = null;
                             if (completion == 3) throw new InvalidOperationException("The game could not construct the mask event.");
                             if (patch.Pending) { wake.WaitOne(1); continue; }
                             // Read the post-event state before selecting the next command.
                             state = memory.Snapshot(); Publish(state);
+                            if (completedInput?.Applied != null && completedInput.Binding.SameScene(state.Binding))
+                                completedInput.Applied(state.Count);
                         }
                         patch?.RestoreWhenIdle();
                         if (state.Paused && state.CanConfigure)
@@ -276,9 +292,9 @@ namespace Crash.Helper.Memory.Masks
                             {
                                 var input = pendingInput ?? inputs.Dequeue();
                                 pendingInput = null;
-                                if (!state.Binding.SameScene(input.Item2)) continue;
-                                if (input.Item1 > 0 ? !state.Invincible && state.Count < 3 : state.Count > 0)
-                                { pendingInput = input; direction = input.Item1; manual = true; policy.ManualChange(); break; }
+                                if (!state.Binding.SameScene(input.Binding)) continue;
+                                if (input.Direction > 0 ? !state.Invincible && state.Count < 3 : state.Count > 0)
+                                { pendingInput = input; direction = input.Direction; manual = true; policy.ManualChange(); break; }
                             }
                         }
                         if (!manual)

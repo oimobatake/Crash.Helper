@@ -50,6 +50,13 @@ namespace Crash.Helper.Controls
         internal bool CanAdjustSpeed => CanEdit && freezeCheckboxes.Any(box => box.Checked);
         private bool CanEdit => !updateSuspended && available && memory.ProcessHooked && !closing && !InputDisabled && (UsesEngine || !FadeMemory.SuspendPositionFreeze(memory.PositionX.Process, memory.Profile));
         internal event Action<bool> EditingChanged;
+        private ChangeLog changeLog;
+
+        internal void AttachChangeLog(ChangeLog log)
+        {
+            changeLog = log;
+            foreach (var checkBox in freezeCheckboxes) log.Track(checkBox, "Position " + checkBox.Text);
+        }
 
         public PositionControl(CrashMemory memory)
         {
@@ -163,6 +170,7 @@ namespace Crash.Helper.Controls
         internal void SavePosition()
         {
             if (!CanEdit) return;
+            changeLog?.Record("Position Save");
             try
             {
                 var current = motion.ReadValues();
@@ -176,6 +184,7 @@ namespace Crash.Helper.Controls
         internal async void Teleport()
         {
             if (!CanEdit || savedPosition == null || teleporting) return;
+            changeLog?.Record("Position TP");
             long now = Stopwatch.GetTimestamp();
             long version = motion.BindingVersion;
             bool repeated = lastTeleportTarget != null && lastTeleportTarget.SequenceEqual(savedPosition) &&
@@ -196,7 +205,10 @@ namespace Crash.Helper.Controls
         }
         internal void ToggleFreeze(int axis)
         {
-            if (CanEdit) freezeCheckboxes[axis].Checked = !freezeCheckboxes[axis].Checked;
+            if (!CanEdit) return;
+            var checkBox = freezeCheckboxes[axis];
+            checkBox.Checked = !checkBox.Checked;
+            changeLog?.Record(checkBox, "Position " + checkBox.Text);
         }
 
         private void UpdateState()

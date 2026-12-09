@@ -97,7 +97,7 @@ namespace Crash.Helper.Controls
             else if (!freezeMapEnabled) ShowMapLock(false, Color.Black);
         }
 
-        internal void ToggleLevelLock() { if (levelLockCheckbox.Enabled) levelLockCheckbox.Checked = !levelLockCheckbox.Checked; }
+        internal void ToggleLevelLock() => ToggleWithLog(levelLockCheckbox);
 
         private async void SetMapLock(string mapValue)
         {

@@ -189,10 +189,9 @@ namespace Crash.Helper.Memory
             code.Emit(0xC7, 0x40, 0x5C); code.Int(-1);
             code.Emit(0xC7, 0x40, 0x60); code.Int(1);
             code.Emit(0xC6, 0x80); code.Int(0xc9); code.Emit(1);
-            FloatField(code, 0xd0, 4);
             code.Emit(0xC7, 0x80); code.Int(0xd4); code.Int(unchecked((int)0xFF000000));
             FloatField(code, 0xd8, 0.01f);
-            if (!timer) EmitGradient(code, false);
+            if (!timer) EmitGradient(code, 0xFFFFFFFF, 0xFFB9B489, -1f, 4f);
 
             code.Label(update);
             if (timer)
@@ -285,21 +284,27 @@ namespace Crash.Helper.Memory
 
             code.Label("timerFontReady");
             TimerEntry(code);
+            code.Emit(0x41, 0x83, 0x7A, TimerDisplayPacket.Style, TimerDisplayPacket.ChangeLogStyle);
+            code.Branch("changeLogGradient", 0x0F, 0x84);
             code.Emit(0x41, 0x83, 0x7A, TimerDisplayPacket.Style, TimerDisplayPacket.LegacyStyle);
             code.Branch("timerLegacyGradient", 0x0F, 0x84);
-            EmitGradient(code, true);
+            EmitGradient(code, 0xFF23C1FF, 0xFF001AD8, 3f, 4f);
+            code.Branch("timerGradientReady", 0xE9);
+            code.Label("changeLogGradient");
+            // Yellow option descriptions in GraphicsOptionsMenu.igz use the same GeekSpeak outline font.
+            EmitGradient(code, 0xFF9DEFFF, 0xFF3EC5F9, 1f, 3f);
             code.Branch("timerGradientReady", 0xE9);
             code.Label("timerLegacyGradient");
-            EmitGradient(code, false);
+            EmitGradient(code, 0xFFFFFFFF, 0xFFB9B489, -1f, 4f);
             code.Label("timerGradientReady");
         }
 
-        private static void EmitGradient(RuntimeCode code, bool timeTrial)
+        private static void EmitGradient(RuntimeCode code, uint top, uint bottom, float shadowX, float shadowY)
         {
-            // The running TimeTrial.igz clock uses an orange gradient and a black shadow.
-            code.Emit(0xC7, 0x40, 0x64); code.Int(timeTrial ? unchecked((int)0xFF23C1FF) : -1);
-            code.Emit(0xC7, 0x40, 0x68); code.Int(timeTrial ? unchecked((int)0xFF001AD8) : unchecked((int)0xFFB9B489));
-            FloatField(code, 0xcc, timeTrial ? 3f : -1f);
+            code.Emit(0xC7, 0x40, 0x64); code.Int(unchecked((int)top));
+            code.Emit(0xC7, 0x40, 0x68); code.Int(unchecked((int)bottom));
+            FloatField(code, 0xcc, shadowX);
+            FloatField(code, 0xd0, shadowY);
         }
 
         private static void EmitViewportLayout(RuntimeCode code, long data, string prefix, string hide, bool timer)
@@ -324,16 +329,16 @@ namespace Crash.Helper.Memory
             if (timer)
             {
                 TimerEntry(code);
-                code.Emit(0x45, 0x8B, 0x5D, TimerDisplayPacket.Side);
+                code.Emit(0x45, 0x8B, 0x5A, TimerDisplayPacket.Alignment);
                 code.Emit(0xF3, 0x41, 0x0F, 0x10, 0x6A, TimerDisplayPacket.X, 0xF3, 0x0F, 0x59, 0xE8);
-                code.Emit(0x41, 0xF6, 0xC3, 1);
+                code.Emit(0x41, 0xF6, 0xC3, TimerDisplayPacket.RightSide);
                 code.Branch("timerStoreX", 0x0F, 0x84);
                 code.Emit(0xF3, 0x0F, 0x58, 0xE9);
                 code.Label("timerStoreX");
                 code.Emit(0xF3, 0x0F, 0x11, 0x68, 0x40);
                 code.Emit(0xF3, 0x41, 0x0F, 0x10, 0x4A, TimerDisplayPacket.Width, 0xF3, 0x0F, 0x59, 0xC8);
                 code.Emit(0xF3, 0x41, 0x0F, 0x10, 0x6A, TimerDisplayPacket.Y, 0xF3, 0x0F, 0x59, 0xE8);
-                code.Emit(0x41, 0x8B, 0x4A, TimerDisplayPacket.Alignment);
+                code.Emit(0x44, 0x89, 0xD9, 0x83, 0xE1, 0x03, 0x45, 0x31, 0xDB);
             }
             else
             {

@@ -352,10 +352,18 @@ namespace Crash.Helper.Controls
             catch (Exception ex) { HelperLog.Error("Write camera", ex); }
         }
 
-        internal void ToggleFollow()
+        private ChangeLog changeLog;
+
+        internal void AttachChangeLog(ChangeLog log)
         {
-            if (CanToggleControls) followPlayer.Checked = !followPlayer.Checked;
+            changeLog = log;
+            log.Track(freezeXYZ);
+            log.Track(freezeYawPitch);
+            log.Track(followPlayer);
+            log.Track(orbitCamera);
         }
+
+        internal void ToggleFollow() { if (CanToggleControls) ToggleWithLog(followPlayer); }
 
         // Axis 0 = Orbit H, 1 = Orbit V, 2 = Zoom.
         internal void StepOrbit(int axis, int direction)
@@ -365,10 +373,7 @@ namespace Crash.Helper.Controls
             else service.StepOrbitAngles(axis == 0 ? direction * orbitHorizontalStep : 0, axis == 1 ? direction * orbitVerticalStep : 0);
         }
 
-        internal void ToggleOrbit()
-        {
-            if (CanToggleControls) orbitCamera.Checked = !orbitCamera.Checked;
-        }
+        internal void ToggleOrbit() { if (CanToggleControls) ToggleWithLog(orbitCamera); }
 
         private bool CanToggleControls => !updateSuspended && available && ready && !closing && !loading && !playerDead && GroupEnabled && !IsLoading();
 
@@ -405,6 +410,7 @@ namespace Crash.Helper.Controls
             if (!freezeXYZ.Checked || !freezeYawPitch.Checked || !followPlayer.Checked) orbitCamera.Checked = false;
             suppressChanges = false;
             if (reconfigure) Configure(); else UpdateState();
+            changeLog?.Record(sharedOrbit ? orbitCamera : followPlayer);
             return handled;
         }
 
@@ -412,12 +418,19 @@ namespace Crash.Helper.Controls
         {
             var checkbox = rotation ? freezeYawPitch : freezeXYZ;
             // Shared hotkeys may toggle both freeze groups before the first async update completes.
-            if (available && ready && !closing && !loading && !playerDead && GroupEnabled && !IsLoading()) checkbox.Checked = !checkbox.Checked;
+            if (available && ready && !closing && !loading && !playerDead && GroupEnabled && !IsLoading()) ToggleWithLog(checkbox);
+        }
+
+        private void ToggleWithLog(CheckBox checkBox)
+        {
+            checkBox.Checked = !checkBox.Checked;
+            changeLog?.Record(checkBox);
         }
 
         internal async void SaveCamera()
         {
             if (!available || !ready || changing || values == null || closing || loading || playerDead || !GroupEnabled || IsLoading()) return;
+            changeLog?.Record("Camera Save");
             int version = generation;
             try
             {
@@ -432,6 +445,7 @@ namespace Crash.Helper.Controls
         internal async void Teleport()
         {
             if (teleporting || saved == null || (!CanWrite(0) && !CanWrite(3))) return;
+            changeLog?.Record("Camera TP");
             var update = new float?[5];
             for (int i = 0; i < 5; i++) if (CanWrite(i)) update[i] = saved[i];
             teleporting = true;

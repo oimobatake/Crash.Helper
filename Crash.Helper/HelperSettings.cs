@@ -85,6 +85,10 @@ namespace Crash.Helper
         [DataMember] public bool AutoResetAfterDeath { get; set; }
         [DataMember] public bool SingleSplitTimeDisplay { get; set; }
         [DataMember] public bool SplitTimeOnly { get; set; }
+        [DataMember] public bool ChangeLogEnabled { get; set; } = true;
+        [DataMember] public int ChangeLogDisplayTime { get; set; } = 3;
+        [DataMember] public bool ChangeLogHotkeyOnly { get; set; } = true;
+        [DataMember] public TimerDisplayPosition ChangeLogDisplayPosition { get; set; } = TimerDisplayPosition.Left;
         [DataMember] public bool AdvancedControlsEnabled { get; set; }
         [DataMember] public bool CameraMoveWithPitch { get; set; } = true;
         [DataMember] public bool CameraMouseControl { get; set; }
@@ -126,6 +130,10 @@ namespace Crash.Helper
             AutoResetAfterDeath = source.AutoResetAfterDeath;
             SingleSplitTimeDisplay = source.SingleSplitTimeDisplay;
             SplitTimeOnly = source.SplitTimeOnly;
+            ChangeLogEnabled = source.ChangeLogEnabled;
+            ChangeLogDisplayTime = source.ChangeLogDisplayTime;
+            ChangeLogHotkeyOnly = source.ChangeLogHotkeyOnly;
+            ChangeLogDisplayPosition = source.ChangeLogDisplayPosition;
             CameraMoveWithPitch = source.CameraMoveWithPitch;
             CameraMouseControl = source.CameraMouseControl;
             CameraInvertMouseX = source.CameraInvertMouseX;
@@ -230,6 +238,8 @@ namespace Crash.Helper
             StartupLevel = DefaultStartupLevel;
             LevelTimerDisplayPosition = TimerDisplayPosition.Right;
             LevelTimerSplit = LevelTimerSplitTriggers.All;
+            ChangeLogEnabled = ChangeLogHotkeyOnly = true;
+            ChangeLogDisplayTime = 3;
             CameraMoveWithPitch = true;
             TransformUnitsVersion = 0;
             PositionXYZSpeed = float.NaN;
@@ -245,6 +255,8 @@ namespace Crash.Helper
         [OnDeserialized]
         private void UpgradeSavedSettings(StreamingContext context)
         {
+            ChangeLogDisplayTime = Math.Max(1, Math.Min(10, ChangeLogDisplayTime));
+            if (ChangeLogDisplayPosition != TimerDisplayPosition.Right) ChangeLogDisplayPosition = TimerDisplayPosition.Left;
             // Previous settings stored the four corner values. Keep the corresponding side.
             if ((int)LevelTimerDisplayPosition == (int)EnabledDisplayPosition.BottomLeft)
                 LevelTimerDisplayPosition = TimerDisplayPosition.Left;

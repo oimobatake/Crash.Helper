@@ -288,6 +288,18 @@ namespace Crash.Helper.Controls
 
         public event Action<string> LaunchRequested;
         internal event Action<string> RestartRequested;
+        private ChangeLog changeLog;
+
+        internal void AttachChangeLog(ChangeLog log)
+        {
+            changeLog = log;
+            combo.SelectionChangeCommitted += (s, e) => RecordSelection();
+        }
+
+        private void RecordSelection()
+        {
+            if (dataControl.Enabled && combo.SelectedItem is string selected) changeLog?.Record(selected);
+        }
         public int LaunchButtonRight => launchButton.Right;
         internal Func<bool> IsGameRunning { get; set; } = () => false;
         internal Func<bool> CanRestart { get; set; } = () => false;
@@ -304,7 +316,9 @@ namespace Crash.Helper.Controls
         public void MoveSelection(int direction)
         {
             if (!dataControl.Enabled || !combo.Enabled) return;
+            int previous = combo.SelectedIndex;
             combo.SelectedIndex = Math.Max(0, Math.Min(combo.Items.Count - 1, combo.SelectedIndex + direction));
+            if (combo.SelectedIndex != previous) RecordSelection();
         }
 
         private bool TryGetSelectedMap(out string map) => Levels.TryGetValue(combo.SelectedItem as string ?? string.Empty, out map);
@@ -318,7 +332,9 @@ namespace Crash.Helper.Controls
         internal void RestartSelectedLevel()
         {
             RefreshRestartAvailability();
-            if (restartButton.Enabled && TryGetSelectedMap(out var map)) RestartRequested?.Invoke(map);
+            if (!restartButton.Enabled || !TryGetSelectedMap(out var map)) return;
+            changeLog?.Record(restartButton.Text);
+            RestartRequested?.Invoke(map);
         }
 
         public void LaunchSelectedLevel()
