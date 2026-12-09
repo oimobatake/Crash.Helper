@@ -79,7 +79,7 @@ namespace Crash.Helper.Controls
 
         private void InitializeSecretLevel()
         {
-            secretLevelCheckbox = new CheckBox { Text = "Secret level", AutoSize = true, Location = new Point(125, 137), TabIndex = 25, Enabled = false };
+            secretLevelCheckbox = new CheckBox { Text = "Secret Level", AutoSize = true, Location = new Point(125, 137), TabIndex = 25, Enabled = false };
             dataBox.Controls.Add(secretLevelCheckbox);
             secretLevelTimer = new System.Windows.Forms.Timer { Interval = 10 };
             secretLevelTimer.Tick += (s, e) => UpdateSecretLevel();

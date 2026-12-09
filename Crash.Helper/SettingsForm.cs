@@ -37,13 +37,14 @@ namespace Crash.Helper
             ShowInTaskbar = false;
             tabs = new TabControl { Dock = DockStyle.Fill, TabIndex = 0 };
             var gamePage = new TabPage("GameFlag") { Padding = new Padding(10), AutoScroll = true };
-            var helperPage = new TabPage("CrashHelper") { Padding = new Padding(8), AutoScroll = true };
+            var helperPage = new TabPage("CrashHelper") { Padding = new Padding(12), AutoScroll = true, AutoScrollMargin = new Size(12, 12) };
             var hotkeysPage = new TabPage("Hotkeys") { Padding = new Padding(12), AutoScroll = true, AutoScrollMargin = new Size(12, 12) };
             tabs.TabPages.Add(gamePage);
             tabs.TabPages.Add(helperPage);
             tabs.TabPages.Add(hotkeysPage);
             gamePage.Controls.Add(new GameFlagControl(memory, canEditGame) { Dock = DockStyle.Top });
-            var layout = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Top };
+            var groups = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Top };
+            var layout = AddSettingsGroup(groups, "Crash Helper", HotkeyControl.MinimumGroupWidth);
             layout.Controls.Add(new Label { Text = "Steam application", AutoSize = true });
             var pathRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             path = new TextBox { Width = 300, Text = draft.SteamPath };
@@ -70,27 +71,21 @@ namespace Crash.Helper
             startupLevel.Enter += (s, e) => manager.SetEditing(true);
             startupLevel.Leave += (s, e) => manager.SetEditing(false);
             layout.Controls.Add(startupLevel);
-            AddDisplayPosition(layout, "Enabled display position", draft.EnabledDisplayPosition, position => draft.EnabledDisplayPosition = position);
-            AddDisplayPosition(layout, "Level Timer position", draft.LevelTimerPosition, position => draft.LevelTimerPosition = position);
-            var resetOnDeath = new CheckBox { Text = "Reset Level Timer on death", AutoSize = true, Checked = draft.LevelTimerResetOnDeath };
-            resetOnDeath.CheckedChanged += (s, e) => draft.LevelTimerResetOnDeath = resetOnDeath.Checked;
-            layout.Controls.Add(resetOnDeath);
-            layout.Controls.Add(new Label { Text = "Stage action on death", AutoSize = true });
-            var deathAction = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Stage action on death" };
-            deathAction.Items.AddRange(new[] { "Normal respawn", "Retry without loading (Steam)", "Level Restart (reload stage)" });
-            deathAction.SelectedIndex = Enum.IsDefined(typeof(PracticeDeathAction), draft.DeathAction) ? (int)draft.DeathAction : 0;
-            deathAction.SelectedIndexChanged += (s, e) => draft.DeathAction = (PracticeDeathAction)deathAction.SelectedIndex;
-            deathAction.Enter += (s, e) => manager.SetEditing(true);
-            deathAction.Leave += (s, e) => manager.SetEditing(false);
-            layout.Controls.Add(deathAction);
-            layout.Controls.Add(CreateLapSettings());
             var levelImage = new CheckBox { Text = "Level Image", AutoSize = true, Checked = draft.LevelImageEnabled };
             levelImage.CheckedChanged += (s, e) => draft.LevelImageEnabled = levelImage.Checked;
             layout.Controls.Add(levelImage);
             var autoUpdate = new CheckBox { Text = "Auto Update", AutoSize = true, Checked = draft.AutoUpdate };
             autoUpdate.CheckedChanged += (s, e) => draft.AutoUpdate = autoUpdate.Checked;
             layout.Controls.Add(autoUpdate);
-            helperPage.Controls.Add(layout);
+            AddDisplayPosition(layout, "Enabled display position", draft.EnabledDisplayPosition, position => draft.EnabledDisplayPosition = position);
+
+            var timerLayout = AddSettingsGroup(groups, "Level Timer", HotkeyControl.MinimumGroupWidth);
+            AddDisplayPosition(timerLayout, "Level Timer display position", draft.LevelTimerDisplayPosition, position => draft.LevelTimerDisplayPosition = position);
+            var autoResetAfterDeath = new CheckBox { Text = "Auto Reset after death", AutoSize = true, Checked = draft.AutoResetAfterDeath };
+            autoResetAfterDeath.CheckedChanged += (s, e) => draft.AutoResetAfterDeath = autoResetAfterDeath.Checked;
+            timerLayout.Controls.Add(autoResetAfterDeath);
+            AddSplitSettings(timerLayout);
+            helperPage.Controls.Add(groups);
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8) };
             save = new Button { Text = "Save", Size = new Size(75, 25), Anchor = AnchorStyles.Top | AnchorStyles.Right };
             footer.Controls.Add(save);
@@ -114,7 +109,9 @@ namespace Crash.Helper
                     hotkeysPage.SuspendLayout();
                     hotkeys = new HotkeyControl(manager, draft) { Enabled = helperEnabled,
                         Location = new Point(hotkeysPage.Padding.Left, hotkeysPage.Padding.Top) };
+                    hotkeys.SizeChanged += (sender, args) => MatchHotkeyGroupWidths(groups);
                     hotkeysPage.Controls.Add(hotkeys);
+                    MatchHotkeyGroupWidths(groups);
                     WireFocusClearing(hotkeys);
                     hotkeysPage.ResumeLayout(true);
                 }
@@ -124,30 +121,46 @@ namespace Crash.Helper
             ResumeLayout(true);
         }
 
-        private GroupBox CreateLapSettings()
+        private void MatchHotkeyGroupWidths(FlowLayoutPanel groups)
         {
-            var group = new GroupBox { Text = "Level Timer laps", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var size = new Size(hotkeys.Width, 0);
+            foreach (GroupBox group in groups.Controls) group.MinimumSize = size;
+        }
+
+        private static FlowLayoutPanel AddSettingsGroup(FlowLayoutPanel parent, string title, int width = 0)
+        {
+            var group = new GroupBox
+            {
+                Text = title, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(width, 0), Margin = new Padding(0, 4, 0, 4)
+            };
             var rows = new FlowLayoutPanel
             {
                 AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false,
                 Location = group.DisplayRectangle.Location, Padding = new Padding(5, 2, 5, 5)
             };
-            AddLapOption(rows, LevelTimerLapTriggers.CheckpointPass, "Pass a checkpoint crate");
-            AddLapOption(rows, LevelTimerLapTriggers.CheckpointBreak, "Break a checkpoint crate");
-            AddLapOption(rows, LevelTimerLapTriggers.Crystal, "Collect a Power Crystal (Crash 2 / 3)");
-            AddLapOption(rows, LevelTimerLapTriggers.Gem, "Collect a gem (Crash 2 / 3)");
-            AddLapOption(rows, LevelTimerLapTriggers.Platform, "Board a forced-movement platform");
             group.Controls.Add(rows);
-            return group;
+            parent.Controls.Add(group);
+            return rows;
         }
 
-        private void AddLapOption(FlowLayoutPanel rows, LevelTimerLapTriggers trigger, string label)
+        private void AddSplitSettings(FlowLayoutPanel layout)
         {
-            var option = new CheckBox { Text = label, AutoSize = true, Checked = (draft.LevelTimerLaps & trigger) != 0 };
+            var rows = AddSettingsGroup(layout, "Level Timer Split");
+            AddSplitOption(rows, LevelTimerSplitTriggers.PassCheckpointCrates, "Pass the Checkpoint Crates");
+            AddSplitOption(rows, LevelTimerSplitTriggers.BreakCheckpointCrates, "Break the Checkpoint Crates");
+            AddSplitOption(rows, LevelTimerSplitTriggers.CollectCrystals, "Collect the Crystals");
+            AddSplitOption(rows, LevelTimerSplitTriggers.CollectGems, "Collect the Gems");
+            AddSplitOption(rows, LevelTimerSplitTriggers.StepOnPlatforms, "Step on the Platforms");
+        }
+
+        private void AddSplitOption(FlowLayoutPanel rows, LevelTimerSplitTriggers trigger, string label)
+        {
+            var option = new CheckBox { Text = label, AutoSize = true, Checked = (draft.LevelTimerSplit & trigger) != 0 };
             option.CheckedChanged += (s, e) =>
             {
-                if (option.Checked) draft.LevelTimerLaps |= trigger;
-                else draft.LevelTimerLaps &= ~trigger;
+                if (option.Checked) draft.LevelTimerSplit |= trigger;
+                else draft.LevelTimerSplit &= ~trigger;
             };
             rows.Controls.Add(option);
         }

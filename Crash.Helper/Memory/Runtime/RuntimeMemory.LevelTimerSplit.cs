@@ -31,8 +31,7 @@ namespace Crash.Helper.Memory.Runtime
         private bool TryFindPendingRewards(string map, List<RuntimeGuard> guards, out long address)
         {
             address = 0;
-            if (Profile != GameMemoryProfile.Steam) return false;
-            long system = Pointer(guards, Base + SteamZoneSystem, allowMissing: true);
+            long system = Pointer(guards, Base + Profile.ZoneInfoSystem, allowMissing: true);
             if (system == 0) return false;
             Type(system, "CZoneInfoSystem");
             if (!Fields(system).TryGetValue("_zoneCollectiblesPendingMap", out int tableOffset)) return false;

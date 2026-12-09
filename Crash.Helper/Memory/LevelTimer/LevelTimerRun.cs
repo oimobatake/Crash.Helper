@@ -14,7 +14,7 @@ namespace Crash.Helper.Memory
         private readonly HashSet<int> visited = new HashSet<int>();
         private readonly long start;
         private long? finish;
-        private string laps = string.Empty;
+        private string splits = string.Empty;
 
         internal readonly string Map;
         internal bool Finished => finish.HasValue;
@@ -30,19 +30,19 @@ namespace Crash.Helper.Memory
         internal void PassCheckpoint(int id, long now)
         {
             if (!Finished && visited.Add(id))
-                AddLap("C" + visited.Count.ToString(CultureInfo.InvariantCulture), now);
+                AddSplit("C" + visited.Count.ToString(CultureInfo.InvariantCulture), now);
         }
 
-        internal void AddLap(string label, long now)
+        internal void AddSplit(string label, long now)
         {
-            if (!Finished) laps += "\n" + label + " " + Format(now - start);
+            if (!Finished) splits += "\n" + label + " " + Format(now - start);
         }
         internal void Finish(long now)
         {
             if (!Finished) finish = now;
         }
 
-        internal string Caption(long now) => Format((finish ?? now) - start) + laps;
+        internal string Caption(long now) => Format((finish ?? now) - start) + splits;
 
         internal static bool TryCheckpointCrossing(float[] from, float[] to, float[] checkpoint, out double fraction)
         {

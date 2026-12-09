@@ -16,11 +16,11 @@ namespace Crash.Helper
             refreshTimer.Stop();
             loadingTimer.Stop();
             levelTimer.Stop();
-            practiceDeath.Dispose();
+            autoLevelRestart.Dispose();
             // Stop workers and restore injected instructions before showing a modal dialog.
             levelRestart.Stop();
             var tasks = new[] { dataControl.SuspendForUpdateAsync(), positionControl.SuspendForUpdateAsync(),
-                cameraControl.SuspendForUpdateAsync(), othersControl.SuspendForUpdateAsync(), enabledDisplay.StopAsync() };
+                cameraControl.SuspendForUpdateAsync(), practiceControl.SuspendForUpdateAsync(), enabledDisplay.StopAsync() };
             flowLayoutPanel.Enabled = false;
             // Observe loading without writing, so a completed load still clears old controls.
             if (advancedAvailable) loadingTimer.Start();
@@ -42,7 +42,7 @@ namespace Crash.Helper
             dataControl.ResumeAfterUpdate();
             positionControl.ResumeAfterUpdate();
             cameraControl.ResumeAfterUpdate();
-            othersControl.ResumeAfterUpdate();
+            practiceControl.ResumeAfterUpdate();
         }
     }
 }

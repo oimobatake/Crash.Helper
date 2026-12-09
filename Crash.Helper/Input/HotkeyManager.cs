@@ -90,6 +90,7 @@ namespace Crash.Helper.Input
             string[,] renamed = {
                 { "Freeze XYZ", "Control XYZ" }, { "Freeze YawPitch", "Control YawPitch" },
                 { "Level Lock / Stop Lock", "Level Lock" },
+                { "Secret level", "Secret Level" }, { "Instant respawn", "Instant Respawn" },
                 { "Camera Follow player", "Follow Player" }, { "Orbit Player", "Orbit Camera" },
                 { "Camera Orbit player", "Orbit Camera" },
                 { "Camera Orbit H -5", "Orbit Horizontal -" }, { "Camera Orbit H +5", "Orbit Horizontal +" },
@@ -99,7 +100,13 @@ namespace Crash.Helper.Input
                 if (!settings.Hotkeys.ContainsKey(renamed[i, 1]) && settings.Hotkeys.ContainsKey(renamed[i, 0]))
                     settings.Hotkeys[renamed[i, 1]] = settings.Hotkeys[renamed[i, 0]];
             var currentNames = new HashSet<string>(hotkeys.Select(h => h.Label));
-            foreach (var name in settings.Hotkeys.Keys.Where(name => !currentNames.Contains(name)).ToArray()) settings.Hotkeys.Remove(name);
+            var obsolete = settings.Hotkeys.Keys.Where(name => !currentNames.Contains(name)).ToArray();
+            foreach (var name in obsolete) settings.Hotkeys.Remove(name);
+            if (obsolete.Length != 0)
+            {
+                try { settings.Save(); }
+                catch (Exception ex) { HelperLog.Error("Clean up hotkey settings", ex); }
+            }
             foreach (var hotkey in hotkeys)
             {
                 HotkeyBinding binding;

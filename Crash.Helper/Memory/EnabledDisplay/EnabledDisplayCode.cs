@@ -15,7 +15,7 @@ namespace Crash.Helper.Memory
         internal const int TimerPackets = TimerNativeString + 8, TimerPacketSize = 1056;
         private const int PacketCorner = 4, PacketMargin = 8, PacketRows = 12, PacketLineHeight = 16, PacketFontMultiplier = 20;
         private const int PacketLineOffsets = 24, PacketText = PacketLineOffsets + MaxTimerRows * 4;
-        private const float DisplayMargin = 16f, SingleLineHeight = 80f, LapRowHeight = 34f, MaxTimerHeight = 880f;
+        private const float DisplayMargin = 16f, SingleLineHeight = 80f, SplitRowHeight = 34f, MaxTimerHeight = 880f;
         private static readonly byte[] Label = Encoding.UTF8.GetBytes("Crash Helper Enabled\0");
 
         internal static byte[] Data(EnabledDisplayPosition position, float fontHeight)
@@ -38,14 +38,14 @@ namespace Crash.Helper.Memory
             string[] lines = string.IsNullOrEmpty(caption) ? Array.Empty<string>() : caption.Split('\n');
             if (lines.Length > MaxTimerRows || (caption?.Length ?? 0) >= TimerPacketSize - PacketText)
                 throw new ArgumentOutOfRangeException(nameof(caption), "The Level Timer history exceeds the HUD packet.");
-            float height = SingleLineHeight + Math.Max(0, lines.Length - 1) * LapRowHeight;
+            float height = SingleLineHeight + Math.Max(0, lines.Length - 1) * SplitRowHeight;
             float fontMultiplier = Math.Min(1, MaxTimerHeight / height);
             var packet = new byte[TimerPacketSize];
             BitConverter.GetBytes(revision).CopyTo(packet, 0);
             BitConverter.GetBytes((int)corner).CopyTo(packet, PacketCorner);
             BitConverter.GetBytes(margin).CopyTo(packet, PacketMargin);
             BitConverter.GetBytes(lines.Length).CopyTo(packet, PacketRows);
-            BitConverter.GetBytes(LapRowHeight * fontMultiplier).CopyTo(packet, PacketLineHeight);
+            BitConverter.GetBytes(SplitRowHeight * fontMultiplier).CopyTo(packet, PacketLineHeight);
             BitConverter.GetBytes(fontMultiplier).CopyTo(packet, PacketFontMultiplier);
             int nextLine = PacketText;
             for (int row = 0; row < lines.Length; row++)

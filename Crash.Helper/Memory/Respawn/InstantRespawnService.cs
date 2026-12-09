@@ -8,7 +8,7 @@ using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Memory.Respawn
 {
-    internal sealed class RespawnService : IDisposable
+    internal sealed class InstantRespawnService : IDisposable
     {
         private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
         // A positive override is consumed by the native death animation graph.

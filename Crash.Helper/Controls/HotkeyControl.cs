@@ -10,6 +10,8 @@ namespace Crash.Helper.Controls
 {
     public partial class HotkeyControl : UserControl
     {
+        internal const int MinimumGroupWidth = 580;
+
         private sealed class BindingRow
         {
             internal string Label;
@@ -41,7 +43,7 @@ namespace Crash.Helper.Controls
             HoldLayout(this);
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            MinimumSize = new Size(580, 0);
+            MinimumSize = new Size(MinimumGroupWidth, 0);
             var groups = HoldLayout(new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Top });
             var header = HoldLayout(new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, Dock = DockStyle.Fill });
             var enabled = new CheckBox { Text = "Hotkeys enabled", Checked = draft.HotkeysEnabled, AutoSize = true };

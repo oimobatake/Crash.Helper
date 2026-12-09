@@ -6,7 +6,6 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Xml;
 using System.Xml.Linq;
-using System.Globalization;
 
 namespace Crash.Helper
 {
@@ -27,22 +26,15 @@ namespace Crash.Helper
     }
 
     [Flags, DataContract]
-    public enum LevelTimerLapTriggers
+    public enum LevelTimerSplitTriggers
     {
         [EnumMember] None = 0,
-        [EnumMember] CheckpointPass = 1,
-        [EnumMember] CheckpointBreak = 2,
-        [EnumMember] Crystal = 4,
-        [EnumMember] Gem = 8,
-        [EnumMember] Platform = 16
-    }
-
-    [DataContract]
-    public enum PracticeDeathAction
-    {
-        [EnumMember] NormalRespawn,
-        [EnumMember] RetryWithoutLoading,
-        [EnumMember] RestartLevel
+        [EnumMember] PassCheckpointCrates = 1,
+        [EnumMember] BreakCheckpointCrates = 2,
+        [EnumMember] CollectCrystals = 4,
+        [EnumMember] CollectGems = 8,
+        [EnumMember] StepOnPlatforms = 16,
+        [EnumMember] All = PassCheckpointCrates | BreakCheckpointCrates | CollectCrystals | CollectGems | StepOnPlatforms
     }
 
     [DataContract]
@@ -81,11 +73,9 @@ namespace Crash.Helper
         [DataMember] public bool LevelImageEnabled { get; set; } = true;
         [DataMember] public string StartupLevel { get; set; } = DefaultStartupLevel;
         [DataMember] public EnabledDisplayPosition EnabledDisplayPosition { get; set; }
-        [DataMember] public bool LevelTimerEnabled { get; set; }
-        [DataMember] public EnabledDisplayPosition LevelTimerPosition { get; set; }
-        [DataMember] public LevelTimerLapTriggers LevelTimerLaps { get; set; } = LevelTimerLapTriggers.CheckpointPass;
-        [DataMember] public bool LevelTimerResetOnDeath { get; set; }
-        [DataMember] public PracticeDeathAction DeathAction { get; set; }
+        [DataMember] public EnabledDisplayPosition LevelTimerDisplayPosition { get; set; }
+        [DataMember] public LevelTimerSplitTriggers LevelTimerSplit { get; set; } = LevelTimerSplitTriggers.All;
+        [DataMember] public bool AutoResetAfterDeath { get; set; }
         [DataMember] public bool AdvancedControlsEnabled { get; set; }
         [DataMember] public bool CameraMoveWithPitch { get; set; } = true;
         [DataMember] public bool CameraMouseControl { get; set; }
@@ -122,11 +112,9 @@ namespace Crash.Helper
             LevelImageEnabled = source.LevelImageEnabled;
             StartupLevel = source.StartupLevel;
             EnabledDisplayPosition = source.EnabledDisplayPosition;
-            LevelTimerEnabled = source.LevelTimerEnabled;
-            LevelTimerPosition = source.LevelTimerPosition;
-            LevelTimerLaps = source.LevelTimerLaps;
-            LevelTimerResetOnDeath = source.LevelTimerResetOnDeath;
-            DeathAction = source.DeathAction;
+            LevelTimerDisplayPosition = source.LevelTimerDisplayPosition;
+            LevelTimerSplit = source.LevelTimerSplit;
+            AutoResetAfterDeath = source.AutoResetAfterDeath;
             CameraMoveWithPitch = source.CameraMoveWithPitch;
             CameraMouseControl = source.CameraMouseControl;
             CameraInvertMouseX = source.CameraInvertMouseX;
@@ -149,10 +137,33 @@ namespace Crash.Helper
 
         public static HelperSettings Load()
         {
-            if (!File.Exists(FilePath)) return new HelperSettings();
-            using (var stream = File.OpenRead(FilePath))
+            var settings = ReadFile(out var original);
+            if (original != null)
             {
-                var settings = (HelperSettings)new DataContractJsonSerializer(typeof(HelperSettings)).ReadObject(stream);
+                byte[] current = settings.Serialize();
+                if (!XNode.DeepEquals(original.Root, ReadDocument(current).Root))
+                {
+                    try { WriteFile(current); }
+                    catch (IOException ex) { HelperLog.Error("Clean up settings", ex); }
+                    catch (UnauthorizedAccessException ex) { HelperLog.Error("Clean up settings", ex); }
+                }
+            }
+            return settings;
+        }
+
+        private static HelperSettings ReadFile(out XDocument original)
+        {
+            original = null;
+            if (!File.Exists(FilePath)) return new HelperSettings();
+            original = ReadDocument(File.ReadAllBytes(FilePath));
+            if (original.Root?.Attribute("type")?.Value != "object") throw new InvalidDataException("Settings must be a JSON object.");
+            var migrated = new XElement(original.Root);
+            RenameSetting(migrated, "LevelTimerPosition", nameof(LevelTimerDisplayPosition));
+            RenameSetting(migrated, "LevelTimerLaps", nameof(LevelTimerSplit));
+            RenameSetting(migrated, "LevelTimerResetOnDeath", nameof(AutoResetAfterDeath));
+            using (var reader = migrated.CreateReader())
+            {
+                var settings = (HelperSettings)new DataContractJsonSerializer(typeof(HelperSettings)).ReadObject(reader);
                 if (settings == null) throw new InvalidDataException("Settings are empty.");
                 if (settings.Hotkeys == null) settings.Hotkeys = new Dictionary<string, HotkeyBinding>();
                 if (!Controls.LevelSelectorControl.Levels.ContainsKey(settings.StartupLevel ?? string.Empty))
@@ -170,15 +181,34 @@ namespace Crash.Helper
                 if (settings.LaunchGameVersion != GameLaunchVersion.XboxPc) settings.LaunchGameVersion = GameLaunchVersion.Steam;
                 if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.EnabledDisplayPosition))
                     settings.EnabledDisplayPosition = EnabledDisplayPosition.TopLeft;
-                if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.LevelTimerPosition))
-                    settings.LevelTimerPosition = EnabledDisplayPosition.TopLeft;
+                if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.LevelTimerDisplayPosition))
+                    settings.LevelTimerDisplayPosition = EnabledDisplayPosition.TopLeft;
                 return settings;
             }
         }
 
-        public void Save()
+        private static void RenameSetting(XElement root, string oldName, string newName)
         {
-            SaveJson(writer => new DataContractJsonSerializer(typeof(HelperSettings)).WriteObject(writer, this));
+            var old = root.Element(oldName);
+            if (old != null && root.Element(newName) == null) old.Name = newName;
+        }
+
+        private static XDocument ReadDocument(byte[] json)
+        {
+            using (var reader = JsonReaderWriterFactory.CreateJsonReader(json, XmlDictionaryReaderQuotas.Max))
+                return XDocument.Load(reader);
+        }
+
+        public void Save() => WriteFile(Serialize());
+
+        private byte[] Serialize()
+        {
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
+                    new DataContractJsonSerializer(typeof(HelperSettings)).WriteObject(writer, this);
+                return stream.ToArray();
+            }
         }
 
         [OnDeserializing]
@@ -189,7 +219,7 @@ namespace Crash.Helper
             AutoUpdate = true;
             LevelImageEnabled = true;
             StartupLevel = DefaultStartupLevel;
-            LevelTimerLaps = LevelTimerLapTriggers.CheckpointPass;
+            LevelTimerSplit = LevelTimerSplitTriggers.All;
             CameraMoveWithPitch = true;
             TransformUnitsVersion = 0;
             PositionXYZSpeed = float.NaN;
@@ -214,87 +244,45 @@ namespace Crash.Helper
             TransformUnitsVersion = 1;
         }
 
-        public static void SaveAdvancedControls(bool enabled)
-        {
-            SaveSingleSetting(nameof(AdvancedControlsEnabled), "boolean", enabled ? "true" : "false");
-        }
-
-        internal void SaveLevelTimerEnabled(bool enabled)
-        {
-            LevelTimerEnabled = enabled;
-            SaveSingleSetting(nameof(LevelTimerEnabled), "boolean", enabled ? "true" : "false");
-        }
+        public static void SaveAdvancedControls(bool enabled) => SaveSingleSetting(settings => settings.AdvancedControlsEnabled = enabled);
 
         private static bool IsMovementValueValid(float value) => !float.IsNaN(value) && value >= 0 && value <= 1000;
 
         public void SaveMovementValue(string name, float value)
         {
             if (!IsMovementValueValid(value)) throw new ArgumentOutOfRangeException(nameof(value));
-            if (name != nameof(CameraXYZSpeed) && name != nameof(CameraYawPitchSpeed) &&
-                name != nameof(CameraMouseXSensitivity) && name != nameof(CameraMouseYSensitivity) && name != nameof(PositionXYZSpeed) &&
-                name != nameof(CameraFollowVerticalDeadzone) && name != nameof(CameraFollowSpeed) &&
-                name != nameof(CameraOrbitHorizontalStep) && name != nameof(CameraOrbitVerticalStep))
-                throw new ArgumentException("Unknown movement setting.", nameof(name));
-            SaveSingleSetting(name, "number", value.ToString("R", CultureInfo.InvariantCulture));
-            // Apply the live value only after the single-property save succeeds.
-            switch (name)
+            void Apply(HelperSettings settings)
             {
-                case nameof(CameraXYZSpeed): CameraXYZSpeed = value; break;
-                case nameof(CameraYawPitchSpeed): CameraYawPitchSpeed = value; break;
-                case nameof(CameraMouseXSensitivity): CameraMouseXSensitivity = value; break;
-                case nameof(CameraMouseYSensitivity): CameraMouseYSensitivity = value; break;
-                case nameof(CameraOrbitHorizontalStep): CameraOrbitHorizontalStep = value; break;
-                case nameof(CameraOrbitVerticalStep): CameraOrbitVerticalStep = value; break;
-                case nameof(PositionXYZSpeed): PositionXYZSpeed = value; break;
-                case nameof(CameraFollowVerticalDeadzone): CameraFollowVerticalDeadzone = value; break;
-                case nameof(CameraFollowSpeed): CameraFollowSpeed = value; break;
-            }
-        }
-
-        private static void SaveSingleSetting(string name, string type, string value)
-        {
-            XDocument document;
-            if (File.Exists(FilePath))
-            {
-                using (var reader = JsonReaderWriterFactory.CreateJsonReader(File.ReadAllBytes(FilePath), XmlDictionaryReaderQuotas.Max))
-                    document = XDocument.Load(reader);
-                if (document.Root?.Attribute("type")?.Value != "object") throw new InvalidDataException("Settings must be a JSON object.");
-                if (document.Root.Element(nameof(TransformUnitsVersion))?.Value != "1")
+                switch (name)
                 {
-                    // Upgrade related values together, even when saving just one setting.
-                    // Keep unknown JSON members and existing shortcut bindings intact.
-                    var upgraded = Load();
-                    foreach (var entry in new Dictionary<string, float>
-                    {
-                        [nameof(PositionXYZSpeed)] = upgraded.PositionXYZSpeed,
-                        [nameof(CameraFollowVerticalDeadzone)] = upgraded.CameraFollowVerticalDeadzone,
-                        [nameof(TransformUnitsVersion)] = 1
-                    })
-                    {
-                        document.Root.Element(entry.Key)?.Remove();
-                        document.Root.Add(new XElement(entry.Key, new XAttribute("type", "number"), entry.Value.ToString("R", CultureInfo.InvariantCulture)));
-                    }
+                    case nameof(CameraXYZSpeed): settings.CameraXYZSpeed = value; break;
+                    case nameof(CameraYawPitchSpeed): settings.CameraYawPitchSpeed = value; break;
+                    case nameof(CameraMouseXSensitivity): settings.CameraMouseXSensitivity = value; break;
+                    case nameof(CameraMouseYSensitivity): settings.CameraMouseYSensitivity = value; break;
+                    case nameof(CameraOrbitHorizontalStep): settings.CameraOrbitHorizontalStep = value; break;
+                    case nameof(CameraOrbitVerticalStep): settings.CameraOrbitVerticalStep = value; break;
+                    case nameof(PositionXYZSpeed): settings.PositionXYZSpeed = value; break;
+                    case nameof(CameraFollowVerticalDeadzone): settings.CameraFollowVerticalDeadzone = value; break;
+                    case nameof(CameraFollowSpeed): settings.CameraFollowSpeed = value; break;
+                    default: throw new ArgumentException("Unknown movement setting.", nameof(name));
                 }
             }
-            else document = new XDocument(new XElement("root", new XAttribute("type", "object")));
-            document.Root.Elements("CameraFollowScale").Remove();
-            if (document.Root.Element(nameof(AutoUpdate)) == null)
-                document.Root.Add(new XElement(nameof(AutoUpdate), new XAttribute("type", "boolean"), "true"));
-            var setting = new XElement(name, new XAttribute("type", type), value);
-            var previous = document.Root.Element(name);
-            if (previous == null) document.Root.Add(setting);
-            else previous.ReplaceWith(setting);
-            // Preserve saved bindings (including legacy names) and all other JSON members.
-            // Never serialize the live or draft Settings window from a single-property edit.
-            SaveJson(writer => document.Root.WriteTo(writer));
+            SaveSingleSetting(Apply);
+            Apply(this);
         }
 
-        private static void SaveJson(Action<XmlDictionaryWriter> write)
+        private static void SaveSingleSetting(Action<HelperSettings> change)
+        {
+            // Apply immediate edits to the saved settings, independently of any open Settings dialog.
+            var saved = ReadFile(out _);
+            change(saved);
+            saved.Save();
+        }
+
+        private static void WriteFile(byte[] json)
         {
             string temporaryPath = FilePath + ".tmp";
-            using (var stream = File.Create(temporaryPath))
-            using (var writer = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
-                write(writer);
+            File.WriteAllBytes(temporaryPath, json);
             if (File.Exists(FilePath)) File.Replace(temporaryPath, FilePath, null);
             else File.Move(temporaryPath, FilePath);
         }

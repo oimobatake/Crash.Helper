@@ -21,7 +21,7 @@ namespace Crash.Helper.Memory.Runtime
     internal sealed class LevelTimerCrateBreak
     {
         internal readonly List<RuntimeGuard> Guards = new List<RuntimeGuard>();
-        internal long Spawner, Used, Pending, DestructionStage;
+        internal long Used, Pending, DestructionStage;
     }
 
     internal sealed partial class RuntimeMemory
@@ -30,9 +30,7 @@ namespace Crash.Helper.Memory.Runtime
         private const string CheckpointBody = "Scripts.Graph.common_Crate_Checkpoint_SpawnedData";
         private const string CheckpointSequence = "Scripts.Graph.common_Crate_Checkpoint_SequenceData";
 
-        internal LevelTimerCheckpoint[] LevelTimerCheckpoints(bool trackBreaks) => ScanLevelTimerCheckpoints(trackBreaks, false);
-
-        internal LevelTimerCheckpoint[] ScanLevelTimerCheckpoints(bool trackBreaks, bool includeBrokenSpawners)
+        internal LevelTimerCheckpoint[] LevelTimerCheckpoints(bool trackBreaks)
         {
             var guards = new List<RuntimeGuard>();
             var callbacks = ReadLevelEntityCallbacks(guards);
@@ -55,7 +53,7 @@ namespace Crash.Helper.Memory.Runtime
                     if (info.SpawnerConfig != 0)
                     {
                         long position = CheckpointSpawnPosition(owner, info.SpawnerConfig, crateData, types,
-                            spawnedBodies, trackBreaks, includeBrokenSpawners, out var crateBreak);
+                            spawnedBodies, trackBreaks, out var crateBreak);
                         if (position != 0) AddCheckpoint(checkpoints, owner, position, crateBreak);
                     }
                     else if (info.IsCheckpoint) directCrates.Add(owner);
@@ -98,7 +96,7 @@ namespace Crash.Helper.Memory.Runtime
         }
 
         private long CheckpointSpawnPosition(long owner, long config, Dictionary<long, CheckpointCrateData> crateData,
-            Dictionary<long, string> types, HashSet<long> spawnedBodies, bool trackBreaks, bool includeBrokenSpawners,
+            Dictionary<long, string> types, HashSet<long> spawnedBodies, bool trackBreaks,
             out LevelTimerCrateBreak crateBreak)
         {
             crateBreak = null;
@@ -114,10 +112,9 @@ namespace Crash.Helper.Memory.Runtime
                     return body;
                 }
             }
-            // The stock time trial can replace the live C box. Keep its authored lap location.
+            // The stock time trial can replace the live C box. Keep its authored split location.
             long template = CheckpointEntityField(config, "EntityToSpawn");
             if (template == 0 || !ReadCheckpointCrateData(template, crateData, types).IsCheckpoint) return 0;
-            if (includeBrokenSpawners && body == 0) crateBreak = ReadSpawnerCrateBreak(owner, component);
             long spawnAt = CheckpointEntityField(component, "spawnAt");
             if (spawnAt == 0) spawnAt = CheckpointEntityField(config, "SpawnAtEntity");
             return spawnAt != 0 ? spawnAt : owner;
@@ -146,7 +143,6 @@ namespace Crash.Helper.Memory.Runtime
             Capture(guards, spawner);
             if (Capture(guards, spawner + 0x18) != owner) return null;
             long storage = ScriptFieldStorage(spawner, fields, guards);
-            result.Spawner = spawner;
             result.Used = storage + used;
             result.Pending = storage + pending;
             return result;

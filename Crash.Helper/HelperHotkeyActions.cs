@@ -6,7 +6,7 @@ namespace Crash.Helper
 {
     internal static class HelperHotkeyActions
     {
-        public static IReadOnlyList<Hotkey> Create(CrashMemory memory, DataControl data, LevelSelectorControl levels, PositionControl position, CameraControl camera, OthersControl others)
+        public static IReadOnlyList<Hotkey> Create(CrashMemory memory, DataControl data, LevelSelectorControl levels, PositionControl position, CameraControl camera, PracticeControl practice)
         {
             var hotkeys = new List<Hotkey>();
             void AddGroup(string group, params Hotkey[] actions)
@@ -26,7 +26,7 @@ namespace Crash.Helper
                 new Hotkey("Level Restart", KeyModifiers.None, 0, levels.RestartSelectedLevel),
                 new Hotkey("Launch Game", KeyModifiers.None, 0, levels.LaunchSelectedLevel),
                 new Hotkey("Level Lock", KeyModifiers.None, 0, data.ToggleLevelLock),
-                new Hotkey("Secret level", KeyModifiers.None, 0, data.ToggleSecretLevel),
+                new Hotkey("Secret Level", KeyModifiers.None, 0, data.ToggleSecretLevel),
                 new Hotkey("Previous level", KeyModifiers.None, 0, () => levels.MoveSelection(-1)),
                 new Hotkey("Next level", KeyModifiers.None, 0, () => levels.MoveSelection(1)));
             AddGroup("Position",
@@ -69,8 +69,10 @@ namespace Crash.Helper
                 OrbitMovement(camera, "Zoom Out", 2, 1),
                 new Hotkey("Toggle camera input", KeyModifiers.None, 0, camera.ToggleMovement));
             AddGroup("Practice",
-                new Hotkey("Disable fade write", KeyModifiers.None, 0, others.ToggleFade),
-                new Hotkey("Instant respawn", KeyModifiers.None, 0, others.ToggleInstantRespawn));
+                new Hotkey("Auto Level Restart", KeyModifiers.None, 0, practice.ToggleAutoLevelRestart),
+                new Hotkey("Instant Respawn", KeyModifiers.None, 0, practice.ToggleInstantRespawn),
+                new Hotkey("Level Timer", KeyModifiers.None, 0, practice.ToggleLevelTimer),
+                new Hotkey("Disable fade write", KeyModifiers.None, 0, practice.ToggleFade));
             return hotkeys;
         }
 

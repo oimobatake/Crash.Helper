@@ -35,8 +35,6 @@ namespace Crash.Helper.Memory.Runtime
 
     internal sealed partial class RuntimeMemory
     {
-        private const int SteamZoneSystem = 0x1A5B690;
-
         internal LevelTimerStage ReadLevelTimerStage()
         {
             var state = new LevelTimerStage
@@ -122,10 +120,9 @@ namespace Crash.Helper.Memory.Runtime
 
         private void BindStoryCompletion(LevelTimerCompletion watch)
         {
-            if (Profile != GameMemoryProfile.Steam) return;
             var guards = watch.Guards;
             guards.Clear();
-            long system = Pointer(guards, Base + SteamZoneSystem);
+            long system = Pointer(guards, Base + Profile.ZoneInfoSystem);
             Type(system, "CZoneInfoSystem");
             long list = Pointer(guards, system + 0x28);
             Type(list, "CZoneInfoList");

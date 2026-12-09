@@ -15,17 +15,17 @@ namespace Crash.Helper.Memory
         // The form only reads published text. The worker owns all engine reads and run state.
         internal string Caption => session == null ? null : Volatile.Read(ref session.Caption);
 
-        internal void Configure(Process process, GameMemoryProfile profile, bool enabled, LevelTimerLapTriggers laps, bool resetOnDeath)
+        internal void Configure(Process process, GameMemoryProfile profile, bool enabled, LevelTimerSplitTriggers splits, bool autoResetAfterDeath)
         {
             if (!enabled || profile?.EnabledDisplay == null || profile.Restart == null || profile.Respawn == null)
                 process = null;
             if (process != null && session?.Id == process.Id)
             {
-                session.SetOptions(laps, resetOnDeath);
+                session.SetOptions(splits, autoResetAfterDeath);
                 return;
             }
             Stop();
-            if (process != null) session = new Session(process, profile, laps, resetOnDeath);
+            if (process != null) session = new Session(process, profile, splits, autoResetAfterDeath);
         }
 
         internal void Stop()
@@ -39,8 +39,8 @@ namespace Crash.Helper.Memory
         private sealed class Session
         {
             private static readonly long ScanInterval = Stopwatch.Frequency / 4;
-            private const LevelTimerLapTriggers CheckpointLaps = LevelTimerLapTriggers.CheckpointPass | LevelTimerLapTriggers.CheckpointBreak;
-            private const LevelTimerLapTriggers RewardLaps = LevelTimerLapTriggers.Crystal | LevelTimerLapTriggers.Gem;
+            private const LevelTimerSplitTriggers CheckpointSplits = LevelTimerSplitTriggers.PassCheckpointCrates | LevelTimerSplitTriggers.BreakCheckpointCrates;
+            private const LevelTimerSplitTriggers RewardSplits = LevelTimerSplitTriggers.CollectCrystals | LevelTimerSplitTriggers.CollectGems;
             private const uint PowerCrystal = 0x200, Gems = 0x1FE;
             private readonly CancellationTokenSource cancellation = new CancellationTokenSource();
             private readonly HashSet<int> intactCheckpoints = new HashSet<int>();
@@ -56,26 +56,26 @@ namespace Crash.Helper.Memory
             private long previousSample;
             private uint? lastRewards;
             private bool? lastPlatform;
-            private int requestedLaps;
-            private LevelTimerLapTriggers laps;
-            private bool resetOnDeath, waitingForRespawn;
+            private int requestedSplits;
+            private LevelTimerSplitTriggers splits;
+            private bool autoResetAfterDeath, waitingForRespawn;
             internal readonly int Id;
             internal string Caption;
 
-            internal Session(Process process, GameMemoryProfile profile, LevelTimerLapTriggers triggers, bool resetOnDeath)
+            internal Session(Process process, GameMemoryProfile profile, LevelTimerSplitTriggers triggers, bool autoResetAfterDeath)
             {
                 Id = process.Id;
-                SetOptions(triggers, resetOnDeath);
+                SetOptions(triggers, autoResetAfterDeath);
                 var token = cancellation.Token;
                 Task.Run(() => PollAsync(process, profile, token));
             }
 
             internal void Cancel() => cancellation.Cancel();
             internal void ExpectRestart() => Interlocked.Exchange(ref restartRequest, Stopwatch.GetTimestamp());
-            internal void SetOptions(LevelTimerLapTriggers triggers, bool resetOnDeath)
+            internal void SetOptions(LevelTimerSplitTriggers triggers, bool autoResetAfterDeath)
             {
-                Volatile.Write(ref requestedLaps, (int)triggers);
-                Volatile.Write(ref this.resetOnDeath, resetOnDeath);
+                Volatile.Write(ref requestedSplits, (int)triggers);
+                Volatile.Write(ref this.autoResetAfterDeath, autoResetAfterDeath);
             }
 
             private async Task PollAsync(Process process, GameMemoryProfile profile, CancellationToken token)
@@ -104,7 +104,7 @@ namespace Crash.Helper.Memory
             {
                 var state = memory.ReadLevelTimerStage();
                 long now = Stopwatch.GetTimestamp();
-                UpdateLapTriggers();
+                UpdateSplitTriggers();
 
                 // Observe the outgoing run before switching maps. Completion can be reported during the exit transition.
                 var outgoing = run;
@@ -128,22 +128,22 @@ namespace Crash.Helper.Memory
                     if (state.Streaming) previousPosition = null;
                     else
                     {
-                        if (HasLap(LevelTimerLapTriggers.CheckpointPass)) SampleCheckpoints(memory.LevelTimerPlayerPosition(), now);
+                        if (HasSplit(LevelTimerSplitTriggers.PassCheckpointCrates)) SampleCheckpoints(memory.LevelTimerPlayerPosition(), now);
                         // A broken box can be removed before the next scan finds its replacement.
-                        if (HasLap(LevelTimerLapTriggers.CheckpointBreak)) SampleCrateBreaks(memory, now);
+                        if (HasSplit(LevelTimerSplitTriggers.BreakCheckpointCrates)) SampleCrateBreaks(memory, now);
                     }
                     if (now >= nextScan && !state.Streaming)
                     {
                         nextScan = now + ScanInterval;
-                        if (HasLap(CheckpointLaps))
+                        if (HasSplit(CheckpointSplits))
                         {
-                            var currentCheckpoints = memory.LevelTimerCheckpoints(HasLap(LevelTimerLapTriggers.CheckpointBreak));
+                            var currentCheckpoints = memory.LevelTimerCheckpoints(HasSplit(LevelTimerSplitTriggers.BreakCheckpointCrates));
                             if (currentCheckpoints != null) checkpoints = currentCheckpoints;
                         }
                         completion = memory.BindLevelTimerCompletion(run.Map, completion);
                     }
-                    if (HasLap(RewardLaps) && AllowsRewardLaps(run.Map)) SampleRewards(memory.ReadLevelTimerRewards(run.Map), now);
-                    if (HasLap(LevelTimerLapTriggers.Platform)) SamplePlatform(memory.ReadLevelTimerPlatform(), now);
+                    if (HasSplit(RewardSplits) && AllowsRewardSplits(run.Map)) SampleRewards(memory.ReadLevelTimerRewards(run.Map), now);
+                    if (HasSplit(LevelTimerSplitTriggers.StepOnPlatforms)) SamplePlatform(memory.ReadLevelTimerPlatform(), now);
                 }
                 if (finished) outgoing.Finish(now);
                 Volatile.Write(ref Caption, run?.Caption(now));
@@ -151,7 +151,7 @@ namespace Crash.Helper.Memory
 
             private bool WaitForRespawn(RuntimeMemory memory, LevelTimerStage state, long now)
             {
-                if (!waitingForRespawn && !Volatile.Read(ref resetOnDeath)) return false;
+                if (!waitingForRespawn && !Volatile.Read(ref autoResetAfterDeath)) return false;
                 bool died = memory.LocalPlayerDied();
                 if (!waitingForRespawn && !died) return false;
                 waitingForRespawn = true;
@@ -162,21 +162,21 @@ namespace Crash.Helper.Memory
                 return false;
             }
 
-            private void UpdateLapTriggers()
+            private void UpdateSplitTriggers()
             {
-                var requested = (LevelTimerLapTriggers)Volatile.Read(ref requestedLaps);
-                var changed = laps ^ requested;
-                if ((changed & CheckpointLaps) != 0) nextScan = 0;
-                if ((changed & LevelTimerLapTriggers.CheckpointPass) != 0) previousPosition = null;
-                if ((changed & LevelTimerLapTriggers.CheckpointBreak) != 0) intactCheckpoints.Clear();
-                if ((changed & RewardLaps) != 0) lastRewards = null;
-                if ((changed & LevelTimerLapTriggers.Platform) != 0) lastPlatform = null;
-                laps = requested;
+                var requested = (LevelTimerSplitTriggers)Volatile.Read(ref requestedSplits);
+                var changed = splits ^ requested;
+                if ((changed & CheckpointSplits) != 0) nextScan = 0;
+                if ((changed & LevelTimerSplitTriggers.PassCheckpointCrates) != 0) previousPosition = null;
+                if ((changed & LevelTimerSplitTriggers.BreakCheckpointCrates) != 0) intactCheckpoints.Clear();
+                if ((changed & RewardSplits) != 0) lastRewards = null;
+                if ((changed & LevelTimerSplitTriggers.StepOnPlatforms) != 0) lastPlatform = null;
+                splits = requested;
             }
 
-            private bool HasLap(LevelTimerLapTriggers trigger) => (laps & trigger) != 0;
+            private bool HasSplit(LevelTimerSplitTriggers trigger) => (splits & trigger) != 0;
 
-            private static bool AllowsRewardLaps(string map) =>
+            private static bool AllowsRewardSplits(string map) =>
                 map.StartsWith("crash2/", StringComparison.OrdinalIgnoreCase) ||
                 map.StartsWith("crash3/", StringComparison.OrdinalIgnoreCase);
 
@@ -196,15 +196,15 @@ namespace Crash.Helper.Memory
                 if (!current.HasValue) return;
                 uint collected = current.Value & ~(lastRewards ?? current.Value);
                 lastRewards = current;
-                if (HasLap(LevelTimerLapTriggers.Crystal) && (collected & PowerCrystal) != 0) run.AddLap("Crystal", now);
-                if (!HasLap(LevelTimerLapTriggers.Gem)) return;
-                for (uint gems = collected & Gems; gems != 0; gems &= gems - 1) run.AddLap("Gem", now);
+                if (HasSplit(LevelTimerSplitTriggers.CollectCrystals) && (collected & PowerCrystal) != 0) run.AddSplit("Crystal", now);
+                if (!HasSplit(LevelTimerSplitTriggers.CollectGems)) return;
+                for (uint gems = collected & Gems; gems != 0; gems &= gems - 1) run.AddSplit("Gem", now);
             }
 
             private void SamplePlatform(bool? current, long now)
             {
                 if (!current.HasValue) return;
-                if (current.Value && lastPlatform == false) run.AddLap("Platform", now);
+                if (current.Value && lastPlatform == false) run.AddSplit("Platform", now);
                 lastPlatform = current;
             }
 
