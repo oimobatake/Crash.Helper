@@ -5,6 +5,25 @@ using System.Globalization;
 
 namespace Crash.Helper.Memory
 {
+    internal readonly struct LevelTimerSplit
+    {
+        internal readonly string Name, Time;
+
+        internal LevelTimerSplit(string name, string time) { Name = name; Time = time; }
+    }
+
+    internal sealed class LevelTimerDisplay
+    {
+        internal const int MaxSplits = 47;
+        internal static readonly LevelTimerDisplay Reset = new LevelTimerDisplay("00:00.00", false, Array.Empty<LevelTimerSplit>());
+        internal readonly string Time;
+        internal readonly bool Finished;
+        internal readonly LevelTimerSplit[] Splits;
+
+        internal LevelTimerDisplay(string time, bool finished, LevelTimerSplit[] splits)
+        { Time = time; Finished = finished; Splits = splits; }
+    }
+
     internal sealed class LevelTimerRun
     {
         private const double MaxSampleDistance = 500;
@@ -14,7 +33,10 @@ namespace Crash.Helper.Memory
         private readonly HashSet<int> visited = new HashSet<int>();
         private readonly long start;
         private long? finish;
-        private string splits = string.Empty;
+        private readonly List<LevelTimerSplit> splits = new List<LevelTimerSplit>();
+        private LevelTimerSplit[] publishedSplits;
+        private LevelTimerDisplay display;
+        private int gems, platforms;
 
         internal readonly string Map;
         internal bool Finished => finish.HasValue;
@@ -30,19 +52,33 @@ namespace Crash.Helper.Memory
         internal void PassCheckpoint(int id, long now)
         {
             if (!Finished && visited.Add(id))
-                AddSplit("C" + visited.Count.ToString(CultureInfo.InvariantCulture), now);
+                AddSplit("Checkpoint " + visited.Count.ToString(CultureInfo.InvariantCulture), now);
         }
 
         internal void AddSplit(string label, long now)
         {
-            if (!Finished) splits += "\n" + label + " " + Format(now - start);
+            if (Finished) return;
+            if (splits.Count == LevelTimerDisplay.MaxSplits) splits.RemoveAt(0);
+            splits.Add(new LevelTimerSplit(label, Format(now - start)));
+            publishedSplits = null;
         }
+
+        internal void CollectGem(long now) => AddSplit("Gem " + (++gems).ToString(CultureInfo.InvariantCulture), now);
+        internal void StepOnPlatform(long now) => AddSplit("Platform " + (++platforms).ToString(CultureInfo.InvariantCulture), now);
+
         internal void Finish(long now)
         {
             if (!Finished) finish = now;
         }
 
-        internal string Caption(long now) => Format((finish ?? now) - start) + splits;
+        internal LevelTimerDisplay GetDisplay(long now)
+        {
+            string time = Format((finish ?? now) - start);
+            if (publishedSplits == null) publishedSplits = splits.ToArray();
+            if (display == null || display.Time != time || display.Finished != Finished || display.Splits != publishedSplits)
+                display = new LevelTimerDisplay(time, Finished, publishedSplits);
+            return display;
+        }
 
         internal static bool TryCheckpointCrossing(float[] from, float[] to, float[] checkpoint, out double fraction)
         {

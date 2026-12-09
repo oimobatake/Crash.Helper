@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Crash.Helper.Memory.Runtime;
@@ -11,7 +12,8 @@ namespace Crash.Helper.Memory
 {
     internal sealed class EnabledDisplayPatch
     {
-        private const string FontName = "project:/data/mack/fonts/GeekSpeak_Outline";
+        private const string MenuFontName = "project:/data/mack/fonts/GeekSpeak_Outline";
+        private const string TrialFontName = "project:/data/mack/fonts/zoinks";
         private const int TextStride = 0xf8;
         private readonly RuntimeMemory memory;
         private readonly EnabledDisplayProfile profile;
@@ -20,10 +22,13 @@ namespace Crash.Helper.Memory
         private long gui, context, renderer, textManager, pool, relay;
         private byte[] redirect;
         private EnabledDisplayPosition position;
-        private EnabledDisplayPosition timerPosition;
-        private string timerCaption;
-        private float timerMargin;
-        private int timerRevision;
+        private TimerDisplayPosition timerPosition;
+        private readonly TimerDisplayPacket timerPacket = new TimerDisplayPacket();
+        private LevelTimerDisplay timerDisplay;
+        private bool timerSingleSplit, timerSplitOnly;
+        private long menuFont, trialFont;
+        private DateTime nextTrialFontSearch;
+        private bool checkedFontPoolAllocation;
         private long Data => relay + 4096;
         internal Process Process => memory.Process;
 
@@ -71,10 +76,11 @@ namespace Crash.Helper.Memory
             if (BitConverter.ToUInt16(memory.Read(pool + 0x38, 2), 0) != TextStride)
                 throw new NotSupportedException("Enabled display found an unexpected text pool layout.");
 
-            FontBinding font = FindPoolFont() ?? FindProjectFont();
+            FontBinding font = FindPoolFont(MenuFontName) ?? FindProjectFont(MenuFontName);
             if (font == null) return false;
             float height = BitConverter.ToSingle(memory.Read(font.Address + 0x18, 4), 0);
             if (!RuntimeMemory.Finite(height) || height < 1 || height > 250) return false;
+            menuFont = font.Address;
 
             memory.Require(site - 8, new byte[] { 0x48, 0x8b, 0x49, 0x60, 0x0f, 0xb7, 0x51, 0x38 });
             memory.Require(site + 5, new byte[] { 0x49, 0x8b, 0x8e, 0xa0, 0x00, 0x00, 0x00 });
@@ -84,7 +90,7 @@ namespace Crash.Helper.Memory
             memory.Require(memory.Base + profile.SetString, new byte[] { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57 });
             memory.Require(memory.Base + profile.SetText, new byte[] { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10 });
 
-            relay = memory.Allocate(site);
+            relay = memory.Allocate(site, 4096 + EnabledDisplayCode.DataSize);
             memory.Write(Data, EnabledDisplayCode.Data(newPosition, height));
             memory.Write(relay, EnabledDisplayCode.Build(relay, Data, memory.Base, memory.Profile,
                 gui, context, renderer, textManager, pool, font.Address, font.Source, font.Index));
@@ -132,13 +138,15 @@ namespace Crash.Helper.Memory
             }
         }
 
-        private bool IsMenuFont(long font)
+        private bool IsFont(long font, string name)
         {
-            return font != 0 && memory.Number(font) == memory.Base + profile.FontVtable &&
-                Encoding.UTF8.GetString(memory.Read(memory.Number(font + 0x10), FontName.Length + 1)) == FontName + "\0";
+            if (font == 0 || memory.Number(font) != memory.Base + profile.FontVtable) return false;
+            long path = memory.Number(font + 0x10);
+            return path != 0 && string.Equals(Encoding.UTF8.GetString(memory.Read(path, name.Length + 1)), name + "\0",
+                StringComparison.OrdinalIgnoreCase);
         }
 
-        private FontBinding FindPoolFont()
+        private FontBinding FindPoolFont(string name)
         {
             long bitset = memory.Number(pool + 0x28);
             if (bitset == 0) return null;
@@ -160,14 +168,14 @@ namespace Crash.Helper.Memory
                     int offset = (index - first) * TextStride;
                     if (BitConverter.ToInt64(slots, offset + 0x18) != textManager) continue;
                     long font = BitConverter.ToInt64(slots, offset + 0x20);
-                    if (IsMenuFont(font)) return new FontBinding(font, entries + offset, index);
+                    if (IsFont(font, name)) return new FontBinding(font, entries + offset, index);
                 }
                 first += (int)count;
             }
             return null;
         }
 
-        private FontBinding FindProjectFont()
+        private FontBinding FindProjectFont(string name)
         {
             // Loaded GUI projects hold font handles even when their text is outside the drawing pool.
             var guards = new List<RuntimeGuard>();
@@ -192,7 +200,7 @@ namespace Crash.Helper.Memory
                     long handle = memory.Number(asset + 0x20);
                     if (handle == 0) continue;
                     long font = memory.Number(handle + 0x28);
-                    if (IsMenuFont(font)) return new FontBinding(font, handle);
+                    if (IsFont(font, name)) return new FontBinding(font, handle);
                 }
             }
             return null;
@@ -215,22 +223,75 @@ namespace Crash.Helper.Memory
             position = value;
         }
 
-        internal void SetTimer(string caption, EnabledDisplayPosition corner)
+        private void ResolveTrialFont()
         {
-            float margin = corner == EnabledDisplayPosition.BottomRight ? 104f : corner == position ? 56f : 16f;
-            if (timerCaption == caption && (caption == null || (timerPosition == corner && timerMargin == margin))) return;
+            if (trialFont != 0 || DateTime.UtcNow < nextTrialFontSearch) return;
+            nextTrialFontSearch = DateTime.UtcNow.AddSeconds(1);
+            try
+            {
+                long candidate = (FindPoolFont(TrialFontName) ?? FindProjectFont(TrialFontName))?.Address ?? 0;
+                if (candidate == 0 && !checkedFontPoolAllocation)
+                {
+                    checkedFontPoolAllocation = true;
+                    candidate = FindPermanentTrialFont();
+                }
+                if (candidate == 0 || !IsFont(candidate, TrialFontName)) return;
+                float height = BitConverter.ToSingle(memory.Read(candidate + 0x18, 4), 0);
+                if (!RuntimeMemory.Finite(height) || height < 1 || height > 250) return;
+                memory.Write(Data + EnabledDisplayCode.TrialFont, BitConverter.GetBytes(candidate));
+                trialFont = candidate;
+            }
+            catch (Win32Exception) { } // The renderer can retire project or pool entries during a scan.
+            catch (InvalidOperationException) { }
+        }
+
+        private long FindPermanentTrialFont()
+        {
+            // Both HUD fonts ship in permanent.pak. Check the allocation holding the menu font
+            // when the time trial and title projects have no active text in the pool.
+            if (ProcessNative.VirtualQueryEx(memory.Handle, new IntPtr(menuFont), out var region,
+                (UIntPtr)Marshal.SizeOf(typeof(ProcessNative.Region))) == UIntPtr.Zero ||
+                region.State != 0x1000 || (region.Protect & 0x101) != 0) return 0;
+
+            long start = region.BaseAddress.ToInt64();
+            const int distance = 4 * 1024 * 1024, blockSize = 64 * 1024;
+            long end = Math.Min(start + (long)region.RegionSize.ToUInt64(), menuFont + distance);
+            start = Math.Max(start, (menuFont - distance) & ~7L);
+            long vtable = memory.Base + profile.FontVtable;
+            for (long block = start; block < end; block += blockSize)
+            {
+                byte[] contents;
+                try { contents = memory.Read(block, (int)Math.Min(blockSize, end - block)); }
+                catch (Win32Exception) { continue; }
+                for (int offset = 0; offset + 8 <= contents.Length; offset += 8)
+                {
+                    if (BitConverter.ToInt64(contents, offset) != vtable) continue;
+                    try { if (IsFont(block + offset, TrialFontName)) return block + offset; }
+                    catch (Win32Exception) { }
+                }
+            }
+            return 0;
+        }
+
+        internal void SetTimer(LevelTimerDisplay display, TimerDisplayPosition side, bool singleSplit, bool splitOnly)
+        {
+            if (display != null && !splitOnly) ResolveTrialFont();
+            bool sameDisplay = timerDisplay == display || (splitOnly && timerDisplay != null && display != null &&
+                timerDisplay.Finished == display.Finished && timerDisplay.Splits == display.Splits &&
+                (!display.Finished || timerDisplay.Time == display.Time));
+            if (sameDisplay && (display == null || (timerPosition == side && timerSingleSplit == singleSplit && timerSplitOnly == splitOnly))) return;
 
             long activeAddress = Data + EnabledDisplayCode.TimerActive;
             long active = memory.Number(activeAddress);
             long inUse = memory.Number(Data + EnabledDisplayCode.TimerInUse);
             long slot = Data + EnabledDisplayCode.TimerPackets;
-            while (slot == active || slot == inUse) slot += EnabledDisplayCode.TimerPacketSize;
-            if (++timerRevision == 0) timerRevision++;
-            memory.Write(slot, EnabledDisplayCode.TimerPacket(timerRevision, corner, margin, caption));
+            while (slot == active || slot == inUse) slot += TimerDisplayPacket.Size;
+            memory.Write(slot, timerPacket.Build(side, display, singleSplit, splitOnly));
             memory.Write(activeAddress, BitConverter.GetBytes(slot));
-            timerCaption = caption;
-            timerPosition = corner;
-            timerMargin = margin;
+            timerDisplay = display;
+            timerPosition = side;
+            timerSingleSplit = singleSplit;
+            timerSplitOnly = splitOnly;
         }
 
         private IEnumerable<long> OwnedTexts()
@@ -238,8 +299,8 @@ namespace Crash.Helper.Memory
             long banner = memory.Number(Data + EnabledDisplayCode.Text);
             if (banner != 0) yield return banner;
             byte[] rows = memory.Read(Data + EnabledDisplayCode.TimerText,
-                EnabledDisplayCode.MaxTimerRows * EnabledDisplayCode.TimerRowSize);
-            for (int offset = 0; offset < rows.Length; offset += EnabledDisplayCode.TimerRowSize)
+                TimerDisplayPacket.MaxParts * EnabledDisplayCode.TimerSlotSize);
+            for (int offset = 0; offset < rows.Length; offset += EnabledDisplayCode.TimerSlotSize)
             {
                 long text = BitConverter.ToInt64(rows, offset);
                 if (text != 0) yield return text;

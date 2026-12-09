@@ -8,52 +8,31 @@ namespace Crash.Helper.Memory
     {
         internal const int Command = 0, Text = 8, Busy = 16, Corner = 20;
         private const int NativeString = 24, One = 32, ReferenceWidth = 36, ReferenceHeight = 40;
-        private const int FontScale = 44, Margin = 48, BoxHeight = 52, Caption = 64;
-        internal const int TimerText = 128, TimerRowSize = 16, MaxTimerRows = 48;
-        internal const int TimerActive = TimerText + TimerRowSize * MaxTimerRows, TimerInUse = TimerActive + 8;
+        private const int FontScale = 44, Margin = 48, BoxHeight = 52, VerticalMargin = 56, Caption = 64;
+        internal const int TrialFont = 88;
+        internal const int TimerText = 128, TimerSlotSize = 16;
+        internal const int TimerActive = TimerText + TimerSlotSize * TimerDisplayPacket.MaxParts, TimerInUse = TimerActive + 8;
         private const int TimerLock = TimerInUse + 8, TimerNativeString = TimerLock + 8;
-        internal const int TimerPackets = TimerNativeString + 8, TimerPacketSize = 1056;
-        private const int PacketCorner = 4, PacketMargin = 8, PacketRows = 12, PacketLineHeight = 16, PacketFontMultiplier = 20;
-        private const int PacketLineOffsets = 24, PacketText = PacketLineOffsets + MaxTimerRows * 4;
-        private const float DisplayMargin = 16f, SingleLineHeight = 80f, SplitRowHeight = 34f, MaxTimerHeight = 880f;
+        internal const int TimerPackets = TimerNativeString + 8;
+        internal const int DataSize = TimerPackets + 3 * TimerDisplayPacket.Size;
+        internal const float HorizontalMargin = 16f;
+        private const float BannerVerticalMargin = 24f, SingleLineHeight = 80f;
         private static readonly byte[] Label = Encoding.UTF8.GetBytes("Crash Helper Enabled\0");
 
         internal static byte[] Data(EnabledDisplayPosition position, float fontHeight)
         {
-            var data = new byte[TimerPackets + 3 * TimerPacketSize];
+            var data = new byte[DataSize];
             BitConverter.GetBytes(1).CopyTo(data, Command);
             BitConverter.GetBytes((int)position).CopyTo(data, Corner);
             BitConverter.GetBytes(1f).CopyTo(data, One);
             BitConverter.GetBytes(1920f).CopyTo(data, ReferenceWidth);
             BitConverter.GetBytes(1080f).CopyTo(data, ReferenceHeight);
             BitConverter.GetBytes(28f / fontHeight).CopyTo(data, FontScale);
-            BitConverter.GetBytes(DisplayMargin).CopyTo(data, Margin);
+            BitConverter.GetBytes(HorizontalMargin).CopyTo(data, Margin);
+            BitConverter.GetBytes(BannerVerticalMargin).CopyTo(data, VerticalMargin);
             BitConverter.GetBytes(SingleLineHeight).CopyTo(data, BoxHeight);
             Label.CopyTo(data, Caption);
             return data;
-        }
-
-        internal static byte[] TimerPacket(int revision, EnabledDisplayPosition corner, float margin, string caption)
-        {
-            string[] lines = string.IsNullOrEmpty(caption) ? Array.Empty<string>() : caption.Split('\n');
-            if (lines.Length > MaxTimerRows || (caption?.Length ?? 0) >= TimerPacketSize - PacketText)
-                throw new ArgumentOutOfRangeException(nameof(caption), "The Level Timer history exceeds the HUD packet.");
-            float height = SingleLineHeight + Math.Max(0, lines.Length - 1) * SplitRowHeight;
-            float fontMultiplier = Math.Min(1, MaxTimerHeight / height);
-            var packet = new byte[TimerPacketSize];
-            BitConverter.GetBytes(revision).CopyTo(packet, 0);
-            BitConverter.GetBytes((int)corner).CopyTo(packet, PacketCorner);
-            BitConverter.GetBytes(margin).CopyTo(packet, PacketMargin);
-            BitConverter.GetBytes(lines.Length).CopyTo(packet, PacketRows);
-            BitConverter.GetBytes(SplitRowHeight * fontMultiplier).CopyTo(packet, PacketLineHeight);
-            BitConverter.GetBytes(fontMultiplier).CopyTo(packet, PacketFontMultiplier);
-            int nextLine = PacketText;
-            for (int row = 0; row < lines.Length; row++)
-            {
-                BitConverter.GetBytes(nextLine).CopyTo(packet, PacketLineOffsets + row * 4);
-                nextLine += Encoding.ASCII.GetBytes(lines[row], 0, lines[row].Length, packet, nextLine) + 1;
-            }
-            return packet;
         }
 
         internal static byte[] Build(long relay, long data, long module, GameMemoryProfile game,
@@ -126,8 +105,8 @@ namespace Crash.Helper.Memory
             code.Emit(0x45, 0x31, 0xFF); // r15d = row index.
             code.Label("nextTimerRow");
             EmitLabel(code, data, module, profile, renderer, font, 0, -1, true);
-            code.Emit(0x49, 0x83, 0xC4, TimerRowSize, 0x41, 0xFF, 0xC7);
-            code.Emit(0x41, 0x83, 0xFF, MaxTimerRows);
+            code.Emit(0x49, 0x83, 0xC4, TimerSlotSize, 0x41, 0xFF, 0xC7);
+            code.Emit(0x41, 0x81, 0xFF); code.Int(TimerDisplayPacket.MaxParts);
             code.Branch("nextTimerRow", 0x0F, 0x82);
 
             code.Label("endTimerRows");
@@ -150,7 +129,7 @@ namespace Crash.Helper.Memory
             code.Branch(cleanup, 0x0F, 0x84);
             if (timer)
             {
-                code.Emit(0x45, 0x3B, 0x7D, PacketRows);
+                code.Emit(0x45, 0x3B, 0x7D, TimerDisplayPacket.Count);
                 code.Branch(prefix + "HideIfCreated", 0x0F, 0x83);
             }
             EmitTextSlot(code, data, timer, 0);
@@ -208,24 +187,24 @@ namespace Crash.Helper.Memory
             code.Rip(data + FontScale, 0xF3, 0x0F, 0x10, 0x05);
             code.Emit(0xF3, 0x0F, 0x11, 0x40, 0x50, 0xF3, 0x0F, 0x11, 0x40, 0x54);
             code.Emit(0xC7, 0x40, 0x5C); code.Int(-1);
-            code.Emit(0xC7, 0x40, 0x60); code.Int(1); // Vertical gradient from the game's button legend.
-            code.Emit(0xC7, 0x40, 0x64); code.Int(-1);
-            code.Emit(0xC7, 0x40, 0x68); code.Int(unchecked((int)0xFFB9B489));
+            code.Emit(0xC7, 0x40, 0x60); code.Int(1);
             code.Emit(0xC6, 0x80); code.Int(0xc9); code.Emit(1);
-            FloatField(code, 0xcc, -1);
             FloatField(code, 0xd0, 4);
             code.Emit(0xC7, 0x80); code.Int(0xd4); code.Int(unchecked((int)0xFF000000));
             FloatField(code, 0xd8, 0.01f);
+            if (!timer) EmitGradient(code, false);
 
             code.Label(update);
             if (timer)
             {
+                EmitTimerStyle(code, data, module, profile, font);
                 EmitViewportLayout(code, data, prefix, hide, true);
-                code.Emit(0x41, 0x8B, 0x4D, 0); // ecx = packet revision.
+                TimerEntry(code);
+                code.Emit(0x41, 0x8B, 0x4A, TimerDisplayPacket.Revision);
                 code.Emit(0x41, 0x3B, 0x4C, 0x24, 8);
                 code.Branch(show, 0x0F, 0x84);
                 code.Emit(0x41, 0x89, 0x4C, 0x24, 8);
-                code.Emit(0x43, 0x8B, 0x54, 0xBD, PacketLineOffsets, 0x4C, 0x01, 0xEA);
+                code.Emit(0x41, 0x8B, 0x12, 0x4C, 0x01, 0xEA);
             }
             else code.Rip(data + Caption, 0x48, 0x8D, 0x15);
             code.Rip(nativeString, 0x48, 0x8D, 0x0D);
@@ -276,6 +255,53 @@ namespace Crash.Helper.Memory
             else code.Rip(data + Text, 0x48, opcode, (byte)(0x05 | register << 3));
         }
 
+        private static void TimerEntry(RuntimeCode code)
+        {
+            // r10 = packet entry for the current text slot.
+            code.Emit(0x45, 0x89, 0xFA, 0x49, 0xC1, 0xE2, 0x05);
+            code.Emit(0x4F, 0x8D, 0x54, 0x15, TimerDisplayPacket.Entries);
+        }
+
+        private static void EmitTimerStyle(RuntimeCode code, long data, long module, EnabledDisplayProfile profile, long menuFont)
+        {
+            TimerEntry(code);
+            code.Emit(0x48, 0xBA); code.Long(menuFont);
+            code.Emit(0x41, 0x83, 0x7A, TimerDisplayPacket.Style, TimerDisplayPacket.TrialFont);
+            code.Branch("timerFontSelected", 0x0F, 0x85);
+            code.Rip(data + TrialFont, 0x48, 0x8B, 0x0D);
+            code.Emit(0x48, 0x85, 0xC9);
+            code.Branch("timerFontSelected", 0x0F, 0x84);
+            code.Emit(0x49, 0xBB); code.Long(module + profile.FontVtable);
+            code.Emit(0x4C, 0x39, 0x19);
+            code.Branch("timerFontSelected", 0x0F, 0x85);
+            code.Emit(0x48, 0x89, 0xCA);
+            code.Label("timerFontSelected");
+            code.Emit(0x48, 0x39, 0x50, 0x20);
+            code.Branch("timerFontReady", 0x0F, 0x84);
+            code.Emit(0x48, 0x8B, 0x48, 0x20, 0x48, 0x89, 0x50, 0x20);
+            code.Call(module + profile.ReplaceReference);
+            code.Emit(0x41, 0xC7, 0x44, 0x24, 8); code.Int(0);
+            EmitTextSlot(code, data, true, 0);
+
+            code.Label("timerFontReady");
+            TimerEntry(code);
+            code.Emit(0x41, 0x83, 0x7A, TimerDisplayPacket.Style, TimerDisplayPacket.LegacyStyle);
+            code.Branch("timerLegacyGradient", 0x0F, 0x84);
+            EmitGradient(code, true);
+            code.Branch("timerGradientReady", 0xE9);
+            code.Label("timerLegacyGradient");
+            EmitGradient(code, false);
+            code.Label("timerGradientReady");
+        }
+
+        private static void EmitGradient(RuntimeCode code, bool timeTrial)
+        {
+            // The running TimeTrial.igz clock uses an orange gradient and a black shadow.
+            code.Emit(0xC7, 0x40, 0x64); code.Int(timeTrial ? unchecked((int)0xFF23C1FF) : -1);
+            code.Emit(0xC7, 0x40, 0x68); code.Int(timeTrial ? unchecked((int)0xFF001AD8) : unchecked((int)0xFFB9B489));
+            FloatField(code, 0xcc, timeTrial ? 3f : -1f);
+        }
+
         private static void EmitViewportLayout(RuntimeCode code, long data, string prefix, string hide, bool timer)
         {
             // The game adds the letterbox origin when drawing. Lay out text in image-local coordinates.
@@ -293,43 +319,52 @@ namespace Crash.Helper.Memory
             code.Emit(0xF3, 0x0F, 0x5D, 0xC1);
 
             code.Emit(0x0F, 0x28, 0xC8, 0x0F, 0x28, 0xD0);
-            code.Rip(data + ReferenceWidth, 0xF3, 0x0F, 0x59, 0x0D); // xmm1 = image width.
-            code.Rip(data + ReferenceHeight, 0xF3, 0x0F, 0x59, 0x15); // xmm2 = image height.
-            code.Emit(0x0F, 0x28, 0xE8);
-            code.Rip(data + Margin, 0xF3, 0x0F, 0x59, 0x2D); // xmm5 = scaled margin.
-            code.Emit(0xF3, 0x0F, 0x11, 0x68, 0x40);
-            code.Emit(0xF3, 0x0F, 0x5C, 0xCD, 0xF3, 0x0F, 0x5C, 0xCD);
-            code.Emit(0xF3, 0x0F, 0x11, 0x48, 0x6C); // The text box spans the image minus both margins.
-
-            code.Emit(0x0F, 0x28, 0xC8);
-            code.Rip(data + BoxHeight, 0xF3, 0x0F, 0x59, 0x0D);
+            code.Rip(data + ReferenceWidth, 0xF3, 0x0F, 0x59, 0x0D);
+            code.Rip(data + ReferenceHeight, 0xF3, 0x0F, 0x59, 0x15);
             if (timer)
             {
-                code.Emit(0x45, 0x8B, 0x55, PacketCorner); // r10d = corner.
-                code.Emit(0x44, 0x89, 0xFA); // edx = number of rows from the top.
-                code.Emit(0x41, 0xF6, 0xC2, 2);
-                code.Branch("timerRowOffset", 0x0F, 0x84);
-                code.Emit(0x41, 0x8B, 0x55, PacketRows, 0x44, 0x29, 0xFA, 0xFF, 0xCA);
-                code.Label("timerRowOffset"); // Bottom-aligned text counts rows from the bottom.
-                code.Emit(0xF3, 0x0F, 0x2A, 0xEA);
-                code.Emit(0xF3, 0x41, 0x0F, 0x59, 0x6D, PacketLineHeight);
-                code.Emit(0xF3, 0x41, 0x0F, 0x58, 0x6D, PacketMargin);
-                code.Emit(0xF3, 0x0F, 0x59, 0xE8);
+                TimerEntry(code);
+                code.Emit(0x45, 0x8B, 0x5D, TimerDisplayPacket.Side);
+                code.Emit(0xF3, 0x41, 0x0F, 0x10, 0x6A, TimerDisplayPacket.X, 0xF3, 0x0F, 0x59, 0xE8);
+                code.Emit(0x41, 0xF6, 0xC3, 1);
+                code.Branch("timerStoreX", 0x0F, 0x84);
+                code.Emit(0xF3, 0x0F, 0x58, 0xE9);
+                code.Label("timerStoreX");
+                code.Emit(0xF3, 0x0F, 0x11, 0x68, 0x40);
+                code.Emit(0xF3, 0x41, 0x0F, 0x10, 0x4A, TimerDisplayPacket.Width, 0xF3, 0x0F, 0x59, 0xC8);
+                code.Emit(0xF3, 0x41, 0x0F, 0x10, 0x6A, TimerDisplayPacket.Y, 0xF3, 0x0F, 0x59, 0xE8);
+                code.Emit(0x41, 0x8B, 0x4A, TimerDisplayPacket.Alignment);
             }
+            else
+            {
+                code.Rip(data + Corner, 0x44, 0x8B, 0x1D);
+                code.Emit(0x0F, 0x28, 0xE8);
+                code.Rip(data + Margin, 0xF3, 0x0F, 0x59, 0x2D);
+                code.Emit(0xF3, 0x0F, 0x11, 0x68, 0x40);
+                code.Emit(0xF3, 0x0F, 0x5C, 0xCD, 0xF3, 0x0F, 0x5C, 0xCD);
+                code.Emit(0x0F, 0x28, 0xE8);
+                code.Rip(data + VerticalMargin, 0xF3, 0x0F, 0x59, 0x2D);
+                code.Emit(0x44, 0x89, 0xD9, 0x83, 0xE1, 0x01);
+            }
+            code.Emit(0xF3, 0x0F, 0x11, 0x48, 0x6C, 0x89, 0x48, 0x7C);
+            code.Emit(0x0F, 0x28, 0xC8);
+            code.Rip(data + BoxHeight, 0xF3, 0x0F, 0x59, 0x0D);
             code.Emit(0xF3, 0x0F, 0x11, 0x48, 0x70);
-            code.Rip(data + FontScale, 0xF3, 0x0F, 0x59, 0x05);
-            if (timer) code.Emit(0xF3, 0x41, 0x0F, 0x59, 0x45, PacketFontMultiplier);
+
+            if (timer)
+            {
+                code.Emit(0xF3, 0x41, 0x0F, 0x59, 0x42, TimerDisplayPacket.Height);
+                code.Emit(0x48, 0x8B, 0x50, 0x20, 0xF3, 0x0F, 0x5E, 0x42, 0x18);
+            }
+            else code.Rip(data + FontScale, 0xF3, 0x0F, 0x59, 0x05);
             code.Emit(0xF3, 0x0F, 0x11, 0x40, 0x50, 0xF3, 0x0F, 0x11, 0x40, 0x54);
 
-            // igFont uses 0/1 for left/right and 0/2 for top/bottom.
-            if (timer) code.Emit(0x44, 0x89, 0xD2);
-            else code.Rip(data + Corner, 0x8B, 0x15);
-            code.Emit(0x8B, 0xCA, 0x83, 0xE1, 0x01, 0x89, 0x48, 0x7C);
-            code.Emit(0x83, 0xE2, 0x02, 0x89, 0x90); code.Int(0x80);
-            code.Emit(0x0F, 0x28, 0xE5); // xmm4 = top margin.
+            // igFont uses 0/2 for top/bottom.
+            code.Emit(0x44, 0x89, 0xDA, 0x83, 0xE2, 0x02, 0x89, 0x90); code.Int(0x80);
+            code.Emit(0x0F, 0x28, 0xE5);
             code.Emit(0x85, 0xD2);
             code.Branch(prefix + "StoreY", 0x0F, 0x84);
-            code.Emit(0x0F, 0x28, 0xE2); // Bottom box begins at image height minus the margin and box height.
+            code.Emit(0x0F, 0x28, 0xE2);
             code.Emit(0xF3, 0x0F, 0x5C, 0xE5, 0xF3, 0x0F, 0x5C, 0xE1);
             code.Label(prefix + "StoreY");
             code.Emit(0xF3, 0x0F, 0x11, 0x60, 0x44);

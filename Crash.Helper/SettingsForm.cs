@@ -77,13 +77,22 @@ namespace Crash.Helper
             var autoUpdate = new CheckBox { Text = "Auto Update", AutoSize = true, Checked = draft.AutoUpdate };
             autoUpdate.CheckedChanged += (s, e) => draft.AutoUpdate = autoUpdate.Checked;
             layout.Controls.Add(autoUpdate);
-            AddDisplayPosition(layout, "Enabled display position", draft.EnabledDisplayPosition, position => draft.EnabledDisplayPosition = position);
+            AddDisplayPosition(layout, "Enabled display position", (int)draft.EnabledDisplayPosition,
+                position => draft.EnabledDisplayPosition = (EnabledDisplayPosition)position,
+                "Top left", "Top right", "Bottom left", "Bottom right");
 
             var timerLayout = AddSettingsGroup(groups, "Level Timer", HotkeyControl.MinimumGroupWidth);
-            AddDisplayPosition(timerLayout, "Level Timer display position", draft.LevelTimerDisplayPosition, position => draft.LevelTimerDisplayPosition = position);
+            AddDisplayPosition(timerLayout, "Level Timer display position", (int)draft.LevelTimerDisplayPosition,
+                position => draft.LevelTimerDisplayPosition = (TimerDisplayPosition)position, "Left", "Right");
             var autoResetAfterDeath = new CheckBox { Text = "Auto Reset after death", AutoSize = true, Checked = draft.AutoResetAfterDeath };
             autoResetAfterDeath.CheckedChanged += (s, e) => draft.AutoResetAfterDeath = autoResetAfterDeath.Checked;
             timerLayout.Controls.Add(autoResetAfterDeath);
+            var singleSplitTimeDisplay = new CheckBox { Text = "Single Split Time display", AutoSize = true, Checked = draft.SingleSplitTimeDisplay };
+            singleSplitTimeDisplay.CheckedChanged += (s, e) => draft.SingleSplitTimeDisplay = singleSplitTimeDisplay.Checked;
+            timerLayout.Controls.Add(singleSplitTimeDisplay);
+            var splitTimeOnly = new CheckBox { Text = "Split Time only", AutoSize = true, Checked = draft.SplitTimeOnly };
+            splitTimeOnly.CheckedChanged += (s, e) => draft.SplitTimeOnly = splitTimeOnly.Checked;
+            timerLayout.Controls.Add(splitTimeOnly);
             AddSplitSettings(timerLayout);
             helperPage.Controls.Add(groups);
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8) };
@@ -146,7 +155,7 @@ namespace Crash.Helper
 
         private void AddSplitSettings(FlowLayoutPanel layout)
         {
-            var rows = AddSettingsGroup(layout, "Level Timer Split");
+            var rows = AddSettingsGroup(layout, "Split");
             AddSplitOption(rows, LevelTimerSplitTriggers.PassCheckpointCrates, "Pass the Checkpoint Crates");
             AddSplitOption(rows, LevelTimerSplitTriggers.BreakCheckpointCrates, "Break the Checkpoint Crates");
             AddSplitOption(rows, LevelTimerSplitTriggers.CollectCrystals, "Collect the Crystals");
@@ -165,14 +174,13 @@ namespace Crash.Helper
             rows.Controls.Add(option);
         }
 
-        private void AddDisplayPosition(FlowLayoutPanel layout, string label, EnabledDisplayPosition selected,
-            Action<EnabledDisplayPosition> setPosition)
+        private void AddDisplayPosition(FlowLayoutPanel layout, string label, int selected, Action<int> setPosition, params string[] choices)
         {
             layout.Controls.Add(new Label { Text = label, AutoSize = true });
             var position = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = label };
-            position.Items.AddRange(new[] { "Top left", "Top right", "Bottom left", "Bottom right" });
-            position.SelectedIndex = (int)selected;
-            position.SelectedIndexChanged += (s, e) => setPosition((EnabledDisplayPosition)position.SelectedIndex);
+            position.Items.AddRange(choices);
+            position.SelectedIndex = selected;
+            position.SelectedIndexChanged += (s, e) => setPosition(position.SelectedIndex);
             position.Enter += (s, e) => manager.SetEditing(true);
             position.Leave += (s, e) => manager.SetEditing(false);
             layout.Controls.Add(position);

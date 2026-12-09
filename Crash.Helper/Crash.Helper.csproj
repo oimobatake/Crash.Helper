@@ -147,6 +147,7 @@
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayProfile.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayPatch.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayCode.cs" />
+    <Compile Include="Memory\EnabledDisplay\TimerDisplayPacket.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayService.cs" />
     <Compile Include="Memory\LevelTimer\LevelTimerRun.cs" />
     <Compile Include="Memory\LevelTimer\LevelTimerService.cs" />

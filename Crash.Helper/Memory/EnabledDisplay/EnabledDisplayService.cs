@@ -11,13 +11,15 @@ namespace Crash.Helper.Memory
         private DateTime nextCheck;
         private int requestedProcess;
         private EnabledDisplayPosition requestedPosition;
-        private EnabledDisplayPosition requestedTimerPosition;
-        private string requestedTimer;
+        private TimerDisplayPosition requestedTimerPosition;
+        private LevelTimerDisplay requestedTimer;
+        private bool requestedSingleSplit, requestedSplitOnly;
         private string lastError;
 
         // Requests come from the form thread. Only the current worker accesses the patch.
         internal void Refresh(Process process, GameMemoryProfile profile, EnabledDisplayPosition position,
-            string timer = null, EnabledDisplayPosition timerPosition = EnabledDisplayPosition.TopLeft)
+            LevelTimerDisplay timer = null, TimerDisplayPosition timerPosition = TimerDisplayPosition.Right,
+            bool singleSplit = false, bool splitOnly = false)
         {
             var now = DateTime.UtcNow;
             if (process == null || profile?.EnabledDisplay == null)
@@ -28,12 +30,15 @@ namespace Crash.Helper.Memory
             }
             bool check = requestedProcess != process.Id || now >= nextCheck;
             if (!worker.IsCompleted || (!check && requestedPosition == position &&
-                requestedTimer == timer && requestedTimerPosition == timerPosition))
+                requestedTimer == timer && requestedTimerPosition == timerPosition &&
+                requestedSingleSplit == singleSplit && requestedSplitOnly == splitOnly))
                 return;
             requestedProcess = process.Id;
             requestedPosition = position;
             requestedTimer = timer;
             requestedTimerPosition = timerPosition;
+            requestedSingleSplit = singleSplit;
+            requestedSplitOnly = splitOnly;
             if (check) nextCheck = now.AddMilliseconds(500);
             worker = Task.Run(async () =>
             {
@@ -45,7 +50,7 @@ namespace Crash.Helper.Memory
                     {
                         if (patch == null && check) patch = EnabledDisplayPatch.TryInstall(process, profile, position);
                         patch?.SetPosition(position);
-                        patch?.SetTimer(timer, timerPosition);
+                        patch?.SetTimer(timer, timerPosition, singleSplit, splitOnly);
                     }
                     lastError = null;
                 }

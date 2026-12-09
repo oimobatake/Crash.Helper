@@ -202,7 +202,7 @@ namespace Crash.Helper
             levelTimer.Configure(memory.LoadMap.Process, memory.Profile, practiceControl.LevelTimerEnabled,
                 settings.LevelTimerSplit, settings.AutoResetAfterDeath);
             enabledDisplay.Refresh(memory.LoadMap.Process, memory.Profile, settings.EnabledDisplayPosition,
-                levelTimer.Caption, settings.LevelTimerDisplayPosition);
+                levelTimer.Display, settings.LevelTimerDisplayPosition, settings.SingleSplitTimeDisplay, settings.SplitTimeOnly);
         }
 
         private void RefreshLogContext(string map = null, bool? loading = null)

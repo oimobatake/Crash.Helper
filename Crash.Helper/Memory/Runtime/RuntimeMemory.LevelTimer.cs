@@ -18,6 +18,9 @@ namespace Crash.Helper.Memory.Runtime
         internal bool Loading, Streaming;
 
         internal bool IsPlayableStage => !string.IsNullOrEmpty(Map) && StagePath.IsMatch(Map);
+        internal bool IsHub => string.Equals(Map, "crash1/l100_hub/l100_hub", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Map, "crash2/l200_hub/l200_hub", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Map, "crash3/l300_hub/l300_hub", StringComparison.OrdinalIgnoreCase);
         internal bool IsSameVisit(LevelTimerStage other) => Instance == other.Instance &&
             string.Equals(Map, other.Map, StringComparison.OrdinalIgnoreCase);
     }

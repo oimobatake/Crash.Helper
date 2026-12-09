@@ -12,8 +12,8 @@ namespace Crash.Helper.Memory
     {
         private Session session;
 
-        // The form only reads published text. The worker owns all engine reads and run state.
-        internal string Caption => session == null ? null : Volatile.Read(ref session.Caption);
+        // The form only reads published display data. The worker owns all engine reads and run state.
+        internal LevelTimerDisplay Display => session == null ? null : Volatile.Read(ref session.Display);
 
         internal void Configure(Process process, GameMemoryProfile profile, bool enabled, LevelTimerSplitTriggers splits, bool autoResetAfterDeath)
         {
@@ -60,7 +60,7 @@ namespace Crash.Helper.Memory
             private LevelTimerSplitTriggers splits;
             private bool autoResetAfterDeath, waitingForRespawn;
             internal readonly int Id;
-            internal string Caption;
+            internal LevelTimerDisplay Display;
 
             internal Session(Process process, GameMemoryProfile profile, LevelTimerSplitTriggers triggers, bool autoResetAfterDeath)
             {
@@ -97,7 +97,7 @@ namespace Crash.Helper.Memory
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception ex) when (ProcessNative.ExitedDuringAccess(process, ex)) { }
                 catch (Exception ex) { HelperLog.Error("Read Level Timer", ex); }
-                finally { Volatile.Write(ref Caption, null); }
+                finally { Volatile.Write(ref Display, null); }
             }
 
             private void Sample(RuntimeMemory memory)
@@ -113,16 +113,23 @@ namespace Crash.Helper.Memory
 
                 if (!ObserveStage(state, now))
                 {
+                    // Keep the last published time and splits until a new stage can start.
                     previousPosition = null;
-                    Volatile.Write(ref Caption, null);
+                    if (finished)
+                    {
+                        outgoing.Finish(now);
+                        Volatile.Write(ref Display, outgoing.GetDisplay(now));
+                    }
                     return;
                 }
+
+                if (run == null && state.IsHub) return;
 
                 if (run != null && !run.Finished && SameMap(run.Map, state.Map))
                 {
                     if (!finished && WaitForRespawn(memory, state, now))
                     {
-                        Volatile.Write(ref Caption, LevelTimerRun.Format(0));
+                        Volatile.Write(ref Display, LevelTimerDisplay.Reset);
                         return;
                     }
                     if (state.Streaming) previousPosition = null;
@@ -146,7 +153,7 @@ namespace Crash.Helper.Memory
                     if (HasSplit(LevelTimerSplitTriggers.StepOnPlatforms)) SamplePlatform(memory.ReadLevelTimerPlatform(), now);
                 }
                 if (finished) outgoing.Finish(now);
-                Volatile.Write(ref Caption, run?.Caption(now));
+                Volatile.Write(ref Display, run?.GetDisplay(now));
             }
 
             private bool WaitForRespawn(RuntimeMemory memory, LevelTimerStage state, long now)
@@ -198,13 +205,13 @@ namespace Crash.Helper.Memory
                 lastRewards = current;
                 if (HasSplit(LevelTimerSplitTriggers.CollectCrystals) && (collected & PowerCrystal) != 0) run.AddSplit("Crystal", now);
                 if (!HasSplit(LevelTimerSplitTriggers.CollectGems)) return;
-                for (uint gems = collected & Gems; gems != 0; gems &= gems - 1) run.AddSplit("Gem", now);
+                for (uint gems = collected & Gems; gems != 0; gems &= gems - 1) run.CollectGem(now);
             }
 
             private void SamplePlatform(bool? current, long now)
             {
                 if (!current.HasValue) return;
-                if (current.Value && lastPlatform == false) run.AddSplit("Platform", now);
+                if (current.Value && lastPlatform == false) run.StepOnPlatform(now);
                 lastPlatform = current;
             }
 
@@ -274,6 +281,7 @@ namespace Crash.Helper.Memory
                 previousPosition = null;
                 nextScan = 0;
                 waitingForRespawn = false;
+                Volatile.Write(ref Display, LevelTimerDisplay.Reset);
             }
 
             private void SampleCheckpoints(float[] position, long now)

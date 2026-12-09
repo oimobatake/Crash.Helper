@@ -25,6 +25,13 @@ namespace Crash.Helper
         [EnumMember] BottomRight
     }
 
+    [DataContract]
+    public enum TimerDisplayPosition
+    {
+        [EnumMember] Left,
+        [EnumMember] Right
+    }
+
     [Flags, DataContract]
     public enum LevelTimerSplitTriggers
     {
@@ -73,9 +80,11 @@ namespace Crash.Helper
         [DataMember] public bool LevelImageEnabled { get; set; } = true;
         [DataMember] public string StartupLevel { get; set; } = DefaultStartupLevel;
         [DataMember] public EnabledDisplayPosition EnabledDisplayPosition { get; set; }
-        [DataMember] public EnabledDisplayPosition LevelTimerDisplayPosition { get; set; }
+        [DataMember] public TimerDisplayPosition LevelTimerDisplayPosition { get; set; } = TimerDisplayPosition.Right;
         [DataMember] public LevelTimerSplitTriggers LevelTimerSplit { get; set; } = LevelTimerSplitTriggers.All;
         [DataMember] public bool AutoResetAfterDeath { get; set; }
+        [DataMember] public bool SingleSplitTimeDisplay { get; set; }
+        [DataMember] public bool SplitTimeOnly { get; set; }
         [DataMember] public bool AdvancedControlsEnabled { get; set; }
         [DataMember] public bool CameraMoveWithPitch { get; set; } = true;
         [DataMember] public bool CameraMouseControl { get; set; }
@@ -115,6 +124,8 @@ namespace Crash.Helper
             LevelTimerDisplayPosition = source.LevelTimerDisplayPosition;
             LevelTimerSplit = source.LevelTimerSplit;
             AutoResetAfterDeath = source.AutoResetAfterDeath;
+            SingleSplitTimeDisplay = source.SingleSplitTimeDisplay;
+            SplitTimeOnly = source.SplitTimeOnly;
             CameraMoveWithPitch = source.CameraMoveWithPitch;
             CameraMouseControl = source.CameraMouseControl;
             CameraInvertMouseX = source.CameraInvertMouseX;
@@ -181,8 +192,6 @@ namespace Crash.Helper
                 if (settings.LaunchGameVersion != GameLaunchVersion.XboxPc) settings.LaunchGameVersion = GameLaunchVersion.Steam;
                 if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.EnabledDisplayPosition))
                     settings.EnabledDisplayPosition = EnabledDisplayPosition.TopLeft;
-                if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.LevelTimerDisplayPosition))
-                    settings.LevelTimerDisplayPosition = EnabledDisplayPosition.TopLeft;
                 return settings;
             }
         }
@@ -219,6 +228,7 @@ namespace Crash.Helper
             AutoUpdate = true;
             LevelImageEnabled = true;
             StartupLevel = DefaultStartupLevel;
+            LevelTimerDisplayPosition = TimerDisplayPosition.Right;
             LevelTimerSplit = LevelTimerSplitTriggers.All;
             CameraMoveWithPitch = true;
             TransformUnitsVersion = 0;
@@ -233,8 +243,14 @@ namespace Crash.Helper
         }
 
         [OnDeserialized]
-        private void UpgradeTransformUnits(StreamingContext context)
+        private void UpgradeSavedSettings(StreamingContext context)
         {
+            // Previous settings stored the four corner values. Keep the corresponding side.
+            if ((int)LevelTimerDisplayPosition == (int)EnabledDisplayPosition.BottomLeft)
+                LevelTimerDisplayPosition = TimerDisplayPosition.Left;
+            else if (LevelTimerDisplayPosition != TimerDisplayPosition.Left)
+                LevelTimerDisplayPosition = TimerDisplayPosition.Right;
+
             bool legacy = TransformUnitsVersion < 1;
             PositionXYZSpeed = !IsMovementValueValid(PositionXYZSpeed) ? DefaultPositionXYZSpeed : legacy ? Math.Min(1000, PositionXYZSpeed / 0.0254f) : PositionXYZSpeed;
             CameraFollowVerticalDeadzone = !IsMovementValueValid(CameraFollowVerticalDeadzone) ? DefaultCameraFollowVerticalDeadzone : legacy ? Math.Min(1000, CameraFollowVerticalDeadzone / 0.0254f) : CameraFollowVerticalDeadzone;
