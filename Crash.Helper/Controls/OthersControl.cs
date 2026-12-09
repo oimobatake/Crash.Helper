@@ -14,6 +14,7 @@ namespace Crash.Helper.Controls
         private readonly CheckBox disableFade = new CheckBox { Text = "Disable fade write", AutoSize = true, Location = new Point(12, 22) };
         private readonly FadeService service = new FadeService();
         private readonly CheckBox instantRespawn = new CheckBox { Text = "Instant respawn", AutoSize = true };
+        private readonly CheckBox levelTimer = new CheckBox { Text = "Level Timer", AutoSize = true, Location = new Point(12, 49) };
         private readonly RespawnService respawnService = new RespawnService();
         private Process process;
         private GameMemoryProfile profile;
@@ -21,12 +22,16 @@ namespace Crash.Helper.Controls
         private bool updateSuspended;
         internal event Action<bool> FadeWriteDisabledChanged;
 
-        internal OthersControl()
+        internal OthersControl(HelperSettings settings)
         {
-            Text = "Practice"; Size = new Size(285, 55); Margin = new Padding(0, 5, 0, 0); Enabled = false;
+            Text = "Practice"; Size = new Size(285, 78); Margin = new Padding(0, 5, 0, 0);
+            disableFade.Enabled = instantRespawn.Enabled = false;
             Controls.Add(disableFade);
             instantRespawn.Location = new Point(disableFade.Right + 12, disableFade.Top);
             Controls.Add(instantRespawn);
+            levelTimer.Checked = settings.LevelTimerEnabled;
+            Controls.Add(levelTimer);
+            levelTimer.CheckedChanged += (s, e) => SaveTimerSetting(settings);
             instantRespawn.CheckedChanged += (s, e) => ConfigureRespawn();
             disableFade.CheckedChanged += (s, e) =>
             {
@@ -35,11 +40,23 @@ namespace Crash.Helper.Controls
             };
         }
 
+        private void SaveTimerSetting(HelperSettings settings)
+        {
+            try { settings.SaveLevelTimerEnabled(levelTimer.Checked); }
+            catch (Exception ex)
+            {
+                HelperLog.Error("Save Level Timer setting", ex);
+                MessageBox.Show(this, "Could not save Level Timer settings.\n" + ex.Message, "Level Timer",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         internal void SetAvailability(Process target, GameMemoryProfile memoryProfile)
         {
             process = target; profile = memoryProfile;
-            Enabled = !closing && process != null && profile != null;
-            instantRespawn.Enabled = profile?.Respawn != null;
+            Enabled = !closing;
+            disableFade.Enabled = process != null && profile != null;
+            instantRespawn.Enabled = process != null && profile?.Respawn != null;
             Configure();
             ConfigureRespawn();
         }
@@ -56,20 +73,20 @@ namespace Crash.Helper.Controls
 
         internal void ToggleFade()
         {
-            if (Enabled && !closing) disableFade.Checked = !disableFade.Checked;
+            if (disableFade.Enabled && !closing) disableFade.Checked = !disableFade.Checked;
         }
 
         private async void Configure()
         {
             if (closing || updateSuspended) return;
-            try { await service.ConfigureAsync(process, profile, Enabled && disableFade.Checked); }
+            try { await service.ConfigureAsync(process, profile, disableFade.Enabled && disableFade.Checked); }
             catch (Exception ex) { HelperLog.Error("Configure fade instructions", ex); }
         }
 
         private async void ConfigureRespawn()
         {
             if (closing || updateSuspended) return;
-            try { await respawnService.ConfigureAsync(process, profile, Enabled && instantRespawn.Checked); }
+            try { await respawnService.ConfigureAsync(process, profile, instantRespawn.Enabled && instantRespawn.Checked); }
             catch (Exception ex)
             {
                 HelperLog.Error("Configure instant respawn", ex);

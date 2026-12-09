@@ -11,10 +11,13 @@ namespace Crash.Helper.Memory
         private DateTime nextCheck;
         private int requestedProcess;
         private EnabledDisplayPosition requestedPosition;
+        private EnabledDisplayPosition requestedTimerPosition;
+        private string requestedTimer;
         private string lastError;
 
         // Requests come from the form thread. Only the current worker accesses the patch.
-        internal void Refresh(Process process, GameMemoryProfile profile, EnabledDisplayPosition position)
+        internal void Refresh(Process process, GameMemoryProfile profile, EnabledDisplayPosition position,
+            string timer = null, EnabledDisplayPosition timerPosition = EnabledDisplayPosition.TopLeft)
         {
             var now = DateTime.UtcNow;
             if (process == null || profile?.EnabledDisplay == null)
@@ -23,21 +26,26 @@ namespace Crash.Helper.Memory
                     QueueStop(reportFailure: true);
                 return;
             }
-            if (!worker.IsCompleted || (requestedProcess == process.Id && requestedPosition == position && now < nextCheck))
+            bool check = requestedProcess != process.Id || now >= nextCheck;
+            if (!worker.IsCompleted || (!check && requestedPosition == position &&
+                requestedTimer == timer && requestedTimerPosition == timerPosition))
                 return;
             requestedProcess = process.Id;
             requestedPosition = position;
-            nextCheck = now.AddMilliseconds(500);
+            requestedTimer = timer;
+            requestedTimerPosition = timerPosition;
+            if (check) nextCheck = now.AddMilliseconds(500);
             worker = Task.Run(async () =>
             {
                 try
                 {
-                    if (patch != null && (patch.Process.HasExited || patch.Process.Id != process.Id || patch.NeedsReplacement))
+                    if (check && patch != null && (patch.Process.HasExited || patch.Process.Id != process.Id || patch.NeedsReplacement))
                         await RemoveAsync().ConfigureAwait(false);
                     if (!process.HasExited)
                     {
-                        if (patch == null) patch = EnabledDisplayPatch.TryInstall(process, profile, position);
-                        else patch.SetPosition(position);
+                        if (patch == null && check) patch = EnabledDisplayPatch.TryInstall(process, profile, position);
+                        patch?.SetPosition(position);
+                        patch?.SetTimer(timer, timerPosition);
                     }
                     lastError = null;
                 }

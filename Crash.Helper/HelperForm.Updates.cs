@@ -15,6 +15,8 @@ namespace Crash.Helper
             hotkeyManager.SetReady(false);
             refreshTimer.Stop();
             loadingTimer.Stop();
+            levelTimer.Stop();
+            practiceDeath.Dispose();
             // Stop workers and restore injected instructions before showing a modal dialog.
             levelRestart.Stop();
             var tasks = new[] { dataControl.SuspendForUpdateAsync(), positionControl.SuspendForUpdateAsync(),

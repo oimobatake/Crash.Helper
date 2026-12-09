@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Text;
+using Crash.Helper.Memory.Respawn;
 using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Memory
@@ -29,6 +30,7 @@ namespace Crash.Helper.Memory
     {
         private const int SecretValueOffset = 4;
         private const int CommandOffset = 16;
+        private const int ReloadCommand = 1, ResidentCommand = 2, ExecutingCommand = 3;
 
         private readonly CrashMemory game;
         private readonly Stopwatch requestAge = new Stopwatch();
@@ -36,6 +38,7 @@ namespace Crash.Helper.Memory
         private long hook, data;
         private byte[] jump, updateEntry;
         private bool installed;
+        private PracticeRetryCommand pendingPractice;
 
         internal LevelRestart(CrashMemory game) => this.game = game;
 
@@ -44,17 +47,29 @@ namespace Crash.Helper.Memory
         internal bool IsLoading => game.IsLevelLoading;
 
         internal bool FullRestart(string command, int? secretLevel)
+            => Queue(Encoding.UTF8.GetBytes(command + "\0"), secretLevel, null, null);
+
+        internal bool RestartCurrentStage(LevelTimerStage stage, int? secretLevel)
+            => stage.Instance != 0 && stage.IsPlayableStage &&
+                Queue(Encoding.UTF8.GetBytes("loadmap " + stage.Map + "\0"), secretLevel, stage, null);
+
+        internal bool ExecutePracticeRetry(LevelTimerStage stage, PracticeRetryCommand command)
+            => game.Profile == GameMemoryProfile.Steam && Queue(command.Pack(), null, stage, command);
+
+        private bool Queue(byte[] bytes, int? secretLevel, LevelTimerStage? stage, PracticeRetryCommand practice)
         {
             if (!CanRestart) return false;
             var target = game.LoadMap.Process;
             if (memory != null && (memory.Process.HasExited || memory.Process.Id != target.Id)) Dispose();
             if (memory == null) Bind(target, game.Profile);
 
-            var bytes = Encoding.UTF8.GetBytes(command + "\0");
+            if (practice != null) PracticeRetryCommand.RequireFunctions(memory);
             bool queued = false;
             memory.WhilePaused(() =>
             {
                 if (IsLoading) return;
+                if (stage.HasValue && !stage.Value.IsSameVisit(memory.ReadLevelTimerStage())) return;
+                if (practice != null && !memory.Matches(practice.Guards)) return;
                 if (!installed)
                 {
                     memory.Require(hook, updateEntry);
@@ -63,9 +78,14 @@ namespace Crash.Helper.Memory
                     installed = true;
                 }
                 memory.Require(hook, jump);
-                memory.Write(data + SecretValueOffset, BitConverter.GetBytes(secretLevel ?? -1));
-                memory.Write(data + CommandOffset, bytes);
-                memory.Write(data, BitConverter.GetBytes(1));
+                if (practice == null)
+                {
+                    memory.Write(data + SecretValueOffset, BitConverter.GetBytes(secretLevel ?? -1));
+                    memory.Write(data + CommandOffset, bytes);
+                }
+                else memory.Write(data, bytes);
+                memory.Write(data, BitConverter.GetBytes(practice == null ? ReloadCommand : ResidentCommand));
+                pendingPractice = practice;
                 requestAge.Restart();
                 queued = true;
             });
@@ -81,7 +101,8 @@ namespace Crash.Helper.Memory
                 long mainUpdate = runtime.Base + restart.MainUpdate;
                 runtime.Require(mainUpdate, restart.UpdateEntry);
                 runtime.Require(runtime.Base + restart.ExecuteCommand, restart.CommandEntry);
-                long cave = runtime.Allocate(mainUpdate);
+                int dataSize = profile == GameMemoryProfile.Steam ? PracticeRetryCommand.PacketSize : 4096;
+                long cave = runtime.Allocate(mainUpdate, 4096 + dataSize);
                 long mailbox = cave + 4096;
                 runtime.Write(cave, Build(cave, mailbox, runtime.Base, profile));
                 runtime.Protect(cave);
@@ -99,7 +120,7 @@ namespace Crash.Helper.Memory
             if (memory == null) return;
             if (memory.Process.HasExited) { Dispose(); return; }
             if (!requestAge.IsRunning) return;
-            if (IsLoading || requestAge.ElapsedMilliseconds >= 2000) Stop();
+            if (IsLoading || memory.Number(data, 4) == 0 || requestAge.ElapsedMilliseconds >= 2000) Stop();
         }
 
         internal void Stop()
@@ -108,11 +129,16 @@ namespace Crash.Helper.Memory
             {
                 memory.WhilePaused(() =>
                 {
+                    if (pendingPractice != null)
+                        pendingPractice.Complete(memory.Number(data, 4) == 0 &&
+                            memory.Number(data + PracticeRetryCommand.ResultOffset, 4) == 1);
                     memory.Write(data, BitConverter.GetBytes(0));
                     memory.Require(hook, jump);
                     memory.WriteCode(hook, updateEntry);
                 });
             }
+            if (pendingPractice != null && !pendingPractice.Completed) pendingPractice.Complete(false);
+            pendingPractice = null;
             installed = false;
             requestAge.Reset();
         }
@@ -124,8 +150,9 @@ namespace Crash.Helper.Memory
             var code = new RuntimeCode(cave);
             code.Save();
             code.RipImmediate(data, 0, 0x81, 0x3D); // cmp dword ptr [request], 0
-            code.Branch("return", 0x0F, 0x84);
-            code.RipImmediate(data, 0, 0xC7, 0x05);
+            code.Branch("restore", 0x0F, 0x84);
+            code.RipImmediate(data, ExecutingCommand, 0x81, 0x3D);
+            code.Branch("restore", 0x0F, 0x84);
 
             // Check the game's loading state again on its main update thread.
             code.Rip(module + loading[0], 0x48, 0x8B, 0x05);
@@ -142,6 +169,11 @@ namespace Crash.Helper.Memory
             // Streaming can begin before the load screen opens and end after it closes.
             code.Emit(0xF7, 0x40, 0x28, 0xFF, 0x00, 0xFF, 0x00);
             code.Branch("return", 0x0F, 0x85);
+            if (profile == GameMemoryProfile.Steam)
+            {
+                code.RipImmediate(data, ResidentCommand, 0x81, 0x3D);
+                code.Branch("resident", 0x0F, 0x84);
+            }
 
             // Apply an unlocked secret selection only when the game accepts the restart.
             var secretOffsets = profile.SecretLevel;
@@ -157,11 +189,21 @@ namespace Crash.Helper.Memory
             code.Emit(0x89, 0x82); code.Int(secretOffsets[2]);
 
             code.Label("load");
+            code.RipImmediate(data, ExecutingCommand, 0xC7, 0x05);
             // Use the immediate command entry so an active Level Lock cannot replace this request.
             code.Rip(module + restart.CommandManager, 0x48, 0x8D, 0x0D);
             code.Rip(data + CommandOffset, 0x48, 0x8D, 0x15);
             code.Call(module + restart.ExecuteCommand);
+            if (profile == GameMemoryProfile.Steam)
+            {
+                code.Branch("return", 0xE9);
+                code.Label("resident");
+                code.RipImmediate(data, ExecutingCommand, 0xC7, 0x05);
+                PracticeRetryCommand.Emit(code, data, module, profile);
+            }
             code.Label("return");
+            code.RipImmediate(data, 0, 0xC7, 0x05);
+            code.Label("restore");
             code.Restore();
             code.Emit(restart.UpdateEntry);
             code.Emit(RuntimeCode.Jump(code.Address, module + restart.MainUpdate + restart.UpdateEntry.Length));

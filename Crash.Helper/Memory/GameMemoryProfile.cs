@@ -9,6 +9,7 @@ namespace Crash.Helper.Memory
         internal int[] Lives { get; private set; }
         internal int[] Masks { get; private set; }
         internal int[] DeathFlag { get; private set; }
+        internal int[] ForcedMovementPlatform { get; private set; }
         internal int[] CurrentLevel { get; private set; }
         internal int[] LoadMap { get; private set; }
         internal int[] SecretLevel { get; private set; }
@@ -55,6 +56,7 @@ namespace Crash.Helper.Memory
             Lives = new[] { 0x01AA27C8, 0x10 },
             Masks = new[] { 0x01A69A98, 0x30, 0x1E0 },
             DeathFlag = new[] { 0x01A69A98, 0x30, 0x15C0 },
+            ForcedMovementPlatform = new[] { 0x01A69A98, 0x30, 0x1A20 },
             CurrentLevel = new[] { 0x01A5C6E0 },
             LoadMap = new[] { 0x01A5C6D8, 0x18 },
             SecretLevel = new[] { 0x01A69A98, 0x30, 0x1740 },

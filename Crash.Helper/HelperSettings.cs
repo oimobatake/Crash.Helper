@@ -26,6 +26,25 @@ namespace Crash.Helper
         [EnumMember] BottomRight
     }
 
+    [Flags, DataContract]
+    public enum LevelTimerLapTriggers
+    {
+        [EnumMember] None = 0,
+        [EnumMember] CheckpointPass = 1,
+        [EnumMember] CheckpointBreak = 2,
+        [EnumMember] Crystal = 4,
+        [EnumMember] Gem = 8,
+        [EnumMember] Platform = 16
+    }
+
+    [DataContract]
+    public enum PracticeDeathAction
+    {
+        [EnumMember] NormalRespawn,
+        [EnumMember] RetryWithoutLoading,
+        [EnumMember] RestartLevel
+    }
+
     [DataContract]
     public sealed class HotkeyBinding
     {
@@ -62,6 +81,11 @@ namespace Crash.Helper
         [DataMember] public bool LevelImageEnabled { get; set; } = true;
         [DataMember] public string StartupLevel { get; set; } = DefaultStartupLevel;
         [DataMember] public EnabledDisplayPosition EnabledDisplayPosition { get; set; }
+        [DataMember] public bool LevelTimerEnabled { get; set; }
+        [DataMember] public EnabledDisplayPosition LevelTimerPosition { get; set; }
+        [DataMember] public LevelTimerLapTriggers LevelTimerLaps { get; set; } = LevelTimerLapTriggers.CheckpointPass;
+        [DataMember] public bool LevelTimerResetOnDeath { get; set; }
+        [DataMember] public PracticeDeathAction DeathAction { get; set; }
         [DataMember] public bool AdvancedControlsEnabled { get; set; }
         [DataMember] public bool CameraMoveWithPitch { get; set; } = true;
         [DataMember] public bool CameraMouseControl { get; set; }
@@ -98,6 +122,11 @@ namespace Crash.Helper
             LevelImageEnabled = source.LevelImageEnabled;
             StartupLevel = source.StartupLevel;
             EnabledDisplayPosition = source.EnabledDisplayPosition;
+            LevelTimerEnabled = source.LevelTimerEnabled;
+            LevelTimerPosition = source.LevelTimerPosition;
+            LevelTimerLaps = source.LevelTimerLaps;
+            LevelTimerResetOnDeath = source.LevelTimerResetOnDeath;
+            DeathAction = source.DeathAction;
             CameraMoveWithPitch = source.CameraMoveWithPitch;
             CameraMouseControl = source.CameraMouseControl;
             CameraInvertMouseX = source.CameraInvertMouseX;
@@ -141,6 +170,8 @@ namespace Crash.Helper
                 if (settings.LaunchGameVersion != GameLaunchVersion.XboxPc) settings.LaunchGameVersion = GameLaunchVersion.Steam;
                 if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.EnabledDisplayPosition))
                     settings.EnabledDisplayPosition = EnabledDisplayPosition.TopLeft;
+                if (!Enum.IsDefined(typeof(EnabledDisplayPosition), settings.LevelTimerPosition))
+                    settings.LevelTimerPosition = EnabledDisplayPosition.TopLeft;
                 return settings;
             }
         }
@@ -158,6 +189,7 @@ namespace Crash.Helper
             AutoUpdate = true;
             LevelImageEnabled = true;
             StartupLevel = DefaultStartupLevel;
+            LevelTimerLaps = LevelTimerLapTriggers.CheckpointPass;
             CameraMoveWithPitch = true;
             TransformUnitsVersion = 0;
             PositionXYZSpeed = float.NaN;
@@ -185,6 +217,12 @@ namespace Crash.Helper
         public static void SaveAdvancedControls(bool enabled)
         {
             SaveSingleSetting(nameof(AdvancedControlsEnabled), "boolean", enabled ? "true" : "false");
+        }
+
+        internal void SaveLevelTimerEnabled(bool enabled)
+        {
+            LevelTimerEnabled = enabled;
+            SaveSingleSetting(nameof(LevelTimerEnabled), "boolean", enabled ? "true" : "false");
         }
 
         private static bool IsMovementValueValid(float value) => !float.IsNaN(value) && value >= 0 && value <= 1000;

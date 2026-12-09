@@ -20,6 +20,10 @@ namespace Crash.Helper.Memory
         private long gui, context, renderer, textManager, pool, relay;
         private byte[] redirect;
         private EnabledDisplayPosition position;
+        private EnabledDisplayPosition timerPosition;
+        private string timerCaption;
+        private float timerMargin;
+        private int timerRevision;
         private long Data => relay + 4096;
         internal Process Process => memory.Process;
 
@@ -211,6 +215,37 @@ namespace Crash.Helper.Memory
             position = value;
         }
 
+        internal void SetTimer(string caption, EnabledDisplayPosition corner)
+        {
+            float margin = corner == EnabledDisplayPosition.BottomRight ? 104f : corner == position ? 56f : 16f;
+            if (timerCaption == caption && (caption == null || (timerPosition == corner && timerMargin == margin))) return;
+
+            long activeAddress = Data + EnabledDisplayCode.TimerActive;
+            long active = memory.Number(activeAddress);
+            long inUse = memory.Number(Data + EnabledDisplayCode.TimerInUse);
+            long slot = Data + EnabledDisplayCode.TimerPackets;
+            while (slot == active || slot == inUse) slot += EnabledDisplayCode.TimerPacketSize;
+            if (++timerRevision == 0) timerRevision++;
+            memory.Write(slot, EnabledDisplayCode.TimerPacket(timerRevision, corner, margin, caption));
+            memory.Write(activeAddress, BitConverter.GetBytes(slot));
+            timerCaption = caption;
+            timerPosition = corner;
+            timerMargin = margin;
+        }
+
+        private IEnumerable<long> OwnedTexts()
+        {
+            long banner = memory.Number(Data + EnabledDisplayCode.Text);
+            if (banner != 0) yield return banner;
+            byte[] rows = memory.Read(Data + EnabledDisplayCode.TimerText,
+                EnabledDisplayCode.MaxTimerRows * EnabledDisplayCode.TimerRowSize);
+            for (int offset = 0; offset < rows.Length; offset += EnabledDisplayCode.TimerRowSize)
+            {
+                long text = BitConverter.ToInt64(rows, offset);
+                if (text != 0) yield return text;
+            }
+        }
+
         internal async Task StopAsync()
         {
             try
@@ -223,7 +258,7 @@ namespace Crash.Helper.Memory
                     while (!Process.HasExited && wait.ElapsedMilliseconds < 2000)
                     {
                         if (memory.Number(Data + EnabledDisplayCode.Busy, 4) == 0 &&
-                            (memory.Number(Data + EnabledDisplayCode.Text) == 0 || !MatchesRenderer()) && TryRestore(false))
+                            (!OwnedTexts().Any() || !MatchesRenderer()) && TryRestore(false))
                         {
                             removed = true;
                             break;
@@ -245,12 +280,13 @@ namespace Crash.Helper.Memory
             {
                 // A frame that already read the enable command can still allocate text.
                 if (memory.Number(Data + EnabledDisplayCode.Busy, 4) != 0) return;
-                long ownedText = memory.Number(Data + EnabledDisplayCode.Text);
-                if (ownedText != 0 && MatchesRenderer())
+                if (MatchesRenderer())
                 {
+                    var owned = OwnedTexts().ToArray();
                     // A stalled renderer can finish deleting the hidden object on its next draw.
-                    if (hidePending) memory.Write(ownedText + 0xc8, new byte[] { 1 });
-                    return;
+                    if (hidePending)
+                        foreach (long text in owned) memory.Write(text + 0xc8, new byte[] { 1 });
+                    if (owned.Length != 0) return;
                 }
                 if (memory.Read(site, redirect.Length).SequenceEqual(redirect))
                     ProcessNative.WriteCode(memory.Handle, site, original, "enabled display");

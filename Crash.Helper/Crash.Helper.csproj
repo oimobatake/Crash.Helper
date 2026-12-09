@@ -148,6 +148,8 @@
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayPatch.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayCode.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayService.cs" />
+    <Compile Include="Memory\LevelTimer\LevelTimerRun.cs" />
+    <Compile Include="Memory\LevelTimer\LevelTimerService.cs" />
     <Compile Include="Memory\LevelLock\LevelLockPatch.cs" />
     <Compile Include="Memory\LevelLock\LevelLockService.cs" />
     <Compile Include="Controls\DataControl.Masks.cs">
@@ -194,6 +196,12 @@
     <Compile Include="Memory\Runtime\RuntimeMemory.Player.cs" />
     <Compile Include="Memory\Runtime\RuntimeMemory.Camera.cs" />
     <Compile Include="Memory\Runtime\RuntimeMemory.StageCameras.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.LevelTimer.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.LevelTimerCheckpoints.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.LevelTimerLaps.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.LevelTimerGoals.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.PracticeRetry.cs" />
+    <Compile Include="Memory\Runtime\RuntimeMemory.CheckpointProgress.cs" />
     <Compile Include="Memory\Runtime\RuntimeMemory.DeathAnimation.cs" />
     <Compile Include="Memory\Runtime\RuntimeMemory.BonusDeath.cs" />
     <Compile Include="Memory\Runtime\PlayerBinding.cs" />
@@ -209,6 +217,8 @@
     <Compile Include="Memory\Fade\FadeService.cs" />
     <Compile Include="Memory\Respawn\BonusCountPatch.cs" />
     <Compile Include="Memory\Respawn\CheckpointFadePatch.cs" />
+    <Compile Include="Memory\Respawn\PracticeRetryCommand.cs" />
+    <Compile Include="Memory\Respawn\PracticeDeathService.cs" />
     <Compile Include="Memory\Respawn\RespawnService.cs" />
     <Compile Include="Controls\OthersControl.cs">
       <SubType>Component</SubType>

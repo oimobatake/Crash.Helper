@@ -70,14 +70,20 @@ namespace Crash.Helper
             startupLevel.Enter += (s, e) => manager.SetEditing(true);
             startupLevel.Leave += (s, e) => manager.SetEditing(false);
             layout.Controls.Add(startupLevel);
-            layout.Controls.Add(new Label { Text = "Enabled display position", AutoSize = true });
-            var displayPosition = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList };
-            displayPosition.Items.AddRange(new[] { "Top left", "Top right", "Bottom left", "Bottom right" });
-            displayPosition.SelectedIndex = (int)draft.EnabledDisplayPosition;
-            displayPosition.SelectedIndexChanged += (s, e) => draft.EnabledDisplayPosition = (EnabledDisplayPosition)displayPosition.SelectedIndex;
-            displayPosition.Enter += (s, e) => manager.SetEditing(true);
-            displayPosition.Leave += (s, e) => manager.SetEditing(false);
-            layout.Controls.Add(displayPosition);
+            AddDisplayPosition(layout, "Enabled display position", draft.EnabledDisplayPosition, position => draft.EnabledDisplayPosition = position);
+            AddDisplayPosition(layout, "Level Timer position", draft.LevelTimerPosition, position => draft.LevelTimerPosition = position);
+            var resetOnDeath = new CheckBox { Text = "Reset Level Timer on death", AutoSize = true, Checked = draft.LevelTimerResetOnDeath };
+            resetOnDeath.CheckedChanged += (s, e) => draft.LevelTimerResetOnDeath = resetOnDeath.Checked;
+            layout.Controls.Add(resetOnDeath);
+            layout.Controls.Add(new Label { Text = "Stage action on death", AutoSize = true });
+            var deathAction = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Stage action on death" };
+            deathAction.Items.AddRange(new[] { "Normal respawn", "Retry without loading (Steam)", "Level Restart (reload stage)" });
+            deathAction.SelectedIndex = Enum.IsDefined(typeof(PracticeDeathAction), draft.DeathAction) ? (int)draft.DeathAction : 0;
+            deathAction.SelectedIndexChanged += (s, e) => draft.DeathAction = (PracticeDeathAction)deathAction.SelectedIndex;
+            deathAction.Enter += (s, e) => manager.SetEditing(true);
+            deathAction.Leave += (s, e) => manager.SetEditing(false);
+            layout.Controls.Add(deathAction);
+            layout.Controls.Add(CreateLapSettings());
             var levelImage = new CheckBox { Text = "Level Image", AutoSize = true, Checked = draft.LevelImageEnabled };
             levelImage.CheckedChanged += (s, e) => draft.LevelImageEnabled = levelImage.Checked;
             layout.Controls.Add(levelImage);
@@ -116,6 +122,47 @@ namespace Crash.Helper
             };
             FormClosed += (s, e) => manager.SetEditing(false);
             ResumeLayout(true);
+        }
+
+        private GroupBox CreateLapSettings()
+        {
+            var group = new GroupBox { Text = "Level Timer laps", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var rows = new FlowLayoutPanel
+            {
+                AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+                Location = group.DisplayRectangle.Location, Padding = new Padding(5, 2, 5, 5)
+            };
+            AddLapOption(rows, LevelTimerLapTriggers.CheckpointPass, "Pass a checkpoint crate");
+            AddLapOption(rows, LevelTimerLapTriggers.CheckpointBreak, "Break a checkpoint crate");
+            AddLapOption(rows, LevelTimerLapTriggers.Crystal, "Collect a Power Crystal (Crash 2 / 3)");
+            AddLapOption(rows, LevelTimerLapTriggers.Gem, "Collect a gem (Crash 2 / 3)");
+            AddLapOption(rows, LevelTimerLapTriggers.Platform, "Board a forced-movement platform");
+            group.Controls.Add(rows);
+            return group;
+        }
+
+        private void AddLapOption(FlowLayoutPanel rows, LevelTimerLapTriggers trigger, string label)
+        {
+            var option = new CheckBox { Text = label, AutoSize = true, Checked = (draft.LevelTimerLaps & trigger) != 0 };
+            option.CheckedChanged += (s, e) =>
+            {
+                if (option.Checked) draft.LevelTimerLaps |= trigger;
+                else draft.LevelTimerLaps &= ~trigger;
+            };
+            rows.Controls.Add(option);
+        }
+
+        private void AddDisplayPosition(FlowLayoutPanel layout, string label, EnabledDisplayPosition selected,
+            Action<EnabledDisplayPosition> setPosition)
+        {
+            layout.Controls.Add(new Label { Text = label, AutoSize = true });
+            var position = new ComboBox { Width = 300, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = label };
+            position.Items.AddRange(new[] { "Top left", "Top right", "Bottom left", "Bottom right" });
+            position.SelectedIndex = (int)selected;
+            position.SelectedIndexChanged += (s, e) => setPosition((EnabledDisplayPosition)position.SelectedIndex);
+            position.Enter += (s, e) => manager.SetEditing(true);
+            position.Leave += (s, e) => manager.SetEditing(false);
+            layout.Controls.Add(position);
         }
 
         private void FinishPathEdit()

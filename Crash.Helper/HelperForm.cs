@@ -6,6 +6,8 @@ using System.Windows.Forms;
 using Crash.Helper.Controls;
 using Crash.Helper.Memory;
 using Crash.Helper.Memory.Fade;
+using Crash.Helper.Memory.Respawn;
+using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper
 {
@@ -15,7 +17,9 @@ namespace Crash.Helper
         private readonly DataControl dataControl;
         private readonly LevelSelectorControl levelSelector;
         private readonly LevelRestart levelRestart;
+        private readonly PracticeDeathService practiceDeath;
         private readonly EnabledDisplayService enabledDisplay = new EnabledDisplayService();
+        private readonly LevelTimerService levelTimer = new LevelTimerService();
         private readonly PositionControl positionControl;
         private readonly CheckableGroupBox positionBox;
         private readonly OthersControl othersControl;
@@ -53,6 +57,7 @@ namespace Crash.Helper
             this.memory = memory ?? throw new ArgumentNullException(nameof(memory));
             dataControl = new DataControl(memory);
             levelRestart = new LevelRestart(memory);
+            practiceDeath = new PracticeDeathService(levelRestart);
             levelSelector = new LevelSelectorControl(dataControl)
             {
                 IsGameRunning = () => launchingGame || memory.IsProcessRunning,
@@ -76,7 +81,7 @@ namespace Crash.Helper
             positionControl = new PositionControl(memory) { Enabled = false };
             cameraControl = new CameraControl { IsLoading = () => memory.IsLoading, PlayerPosition = positionControl.ReadPlayerPosition };
             positionControl.ResetCameraAfterTeleport = cameraControl.ResetForPositionTeleportAsync;
-            othersControl = new OthersControl();
+            othersControl = new OthersControl(settings);
             othersControl.FadeWriteDisabledChanged += positionControl.SetFadeWriteDisabled;
             hotkeyManager = new HotkeyManager(HelperHotkeyActions.Create(memory, dataControl, levelSelector, positionControl, cameraControl, othersControl), settings,
                 () => memory.ProcessHooked, action => { if (!IsDisposed && IsHandleCreated) BeginInvoke(action); },
@@ -181,6 +186,8 @@ namespace Crash.Helper
             string map = memory.CurrentLevel.Read();
             RefreshLogContext(map, loading);
             if (UpdateSuspended) { updateLoadingSeen |= loading; return; }
+            RefreshLevelTimer();
+            practiceDeath.Refresh(memory.LoadMap.Process, memory.Profile, settings.DeathAction, RestartAfterDeath);
             dataControl.SetMaskLoading(loading);
             dataControl.RefreshCurrentLevel(map);
             if (!advancedAvailable) return;
@@ -188,6 +195,14 @@ namespace Crash.Helper
             positionControl.SetLoading(loadingScreen);
             positionControl.SetFadeBlocked(FadeMemory.SuspendPositionFreeze(memory.PositionX.Process, memory.Profile));
             cameraControl.SetGameState(loadingScreen, memory.IsDead, map);
+        }
+
+        private void RefreshLevelTimer()
+        {
+            levelTimer.Configure(memory.LoadMap.Process, memory.Profile, settings.LevelTimerEnabled,
+                settings.LevelTimerLaps, settings.LevelTimerResetOnDeath);
+            enabledDisplay.Refresh(memory.LoadMap.Process, memory.Profile, settings.EnabledDisplayPosition,
+                levelTimer.Caption, settings.LevelTimerPosition);
         }
 
         private void RefreshLogContext(string map = null, bool? loading = null)
@@ -276,9 +291,14 @@ namespace Crash.Helper
             advancedButton.Enabled = canConfigure;
             hotkeyManager.SetReady(ready);
             RefreshCameraInput();
-            enabledDisplay.Refresh(ready ? memory.LoadMap.Process : null, ready ? memory.Profile : null, settings.EnabledDisplayPosition);
             if (ready) { RefreshLoading(); loadingTimer.Start(); }
-            else loadingTimer.Stop();
+            else
+            {
+                loadingTimer.Stop();
+                levelTimer.Stop();
+                practiceDeath.Dispose();
+                enabledDisplay.Refresh(null, null, settings.EnabledDisplayPosition);
+            }
             if (ready) refreshTimer.Start();
             else refreshTimer.Stop();
         }
@@ -318,8 +338,7 @@ namespace Crash.Helper
             try
             {
                 int? secret = dataControl.GetRestartSecretValue(map);
-                if (levelRestart.FullRestart(map, secret) && secret.HasValue)
-                    dataControl.BeginRestartSecret(map, secret.Value, () => levelRestart.IsLoading);
+                if (levelRestart.FullRestart(map, secret)) OnRestartQueued(map, secret);
             }
             catch (Exception ex)
             {
@@ -329,12 +348,32 @@ namespace Crash.Helper
             levelSelector.RefreshRestartAvailability();
         }
 
+        private bool RestartAfterDeath(LevelTimerStage stage)
+        {
+            if (!dataControl.Enabled || !levelRestart.CanRestart) return false;
+            try
+            {
+                string command = "loadmap " + stage.Map;
+                int? secret = dataControl.GetRestartSecretValue(command);
+                if (!levelRestart.RestartCurrentStage(stage, secret)) return false;
+                OnRestartQueued(command, secret);
+                levelSelector.RefreshRestartAvailability();
+                return true;
+            }
+            catch (Exception ex) { HelperLog.Error("Restart level on death", ex); return false; }
+        }
+
+        private void OnRestartQueued(string map, int? secret)
+        {
+            levelTimer.ExpectRestart();
+            if (secret.HasValue) dataControl.BeginRestartSecret(map, secret.Value, () => levelRestart.IsLoading);
+        }
+
         private void RefreshHelper()
         {
             if (UpdateSuspended) return;
             if (!memory.HookProcess()) { processControl.OnUnhook(); return; }
             memory.Refresh();
-            enabledDisplay.Refresh(memory.LoadMap.Process, memory.Profile, settings.EnabledDisplayPosition);
             try { levelRestart.Refresh(); }
             catch (Exception ex) { HelperLog.Error("Refresh level restart", ex); }
             levelSelector.RefreshRestartAvailability();
