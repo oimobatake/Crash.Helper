@@ -10,20 +10,13 @@ namespace Crash.Helper
     {
         internal const int MaxVisibleLines = 22;
 
-        private sealed class ConsecutiveChanges
-        {
-            internal readonly string Item;
-            internal long LastPublished;
-            internal ConsecutiveChanges(string item) => Item = item;
-        }
-
         private readonly struct Entry
         {
-            internal readonly ConsecutiveChanges Changes;
+            internal readonly string Item;
             internal readonly string Text;
             internal readonly long Order, Expires;
-            internal Entry(ConsecutiveChanges changes, string text, long order, long expires)
-            { Changes = changes; Text = text; Order = order; Expires = expires; }
+            internal Entry(string item, string text, long order, long expires)
+            { Item = item; Text = text; Order = order; Expires = expires; }
         }
 
         private readonly HelperSettings settings;
@@ -31,7 +24,7 @@ namespace Crash.Helper
         private readonly List<Entry> entries = new List<Entry>();
         private bool hotkey;
         private long sequence, displayedSequence, clearedSequence;
-        private ConsecutiveChanges lastChanges;
+        private readonly Dictionary<string, long> lastPublished = new Dictionary<string, long>();
         private string[] messages = Array.Empty<string>();
 
         internal ChangeLog(HelperSettings settings) => this.settings = settings;
@@ -56,8 +49,7 @@ namespace Crash.Helper
         internal void Record(string item, string message = null)
         {
             if (!AcceptsInput) return;
-            var changes = BeginChange(item, out long order);
-            Publish(changes, order, message ?? item);
+            Publish(item, BeginChange(), message ?? item);
         }
 
         internal void RecordValue(string item, int value) => Record(item, item + ": " + value);
@@ -66,37 +58,32 @@ namespace Crash.Helper
         internal Action<int> CaptureValue(string label)
         {
             if (!AcceptsInput) return null;
-            var changes = BeginChange(label, out long order);
-            return value => Publish(changes, order, label + ": " + value);
+            long order = BeginChange();
+            return value => Publish(label, order, label + ": " + value);
         }
 
-        private ConsecutiveChanges BeginChange(string item, out long order)
+        private long BeginChange()
         {
-            lock (gate)
-            {
-                order = ++sequence;
-                if (lastChanges?.Item != item) lastChanges = new ConsecutiveChanges(item);
-                return lastChanges;
-            }
+            lock (gate) return ++sequence;
         }
 
-        private void Publish(ConsecutiveChanges changes, long order, string message)
+        private void Publish(string item, long order, string message)
         {
             lock (gate)
             {
                 bool single = SameSide;
-                if (order <= clearedSequence || order <= changes.LastPublished ||
+                if (order <= clearedSequence || (lastPublished.TryGetValue(item, out long prior) && order <= prior) ||
                     (single && order < displayedSequence) || !settings.ChangeLogEnabled) return;
-                changes.LastPublished = order;
+                lastPublished[item] = order;
                 long now = Stopwatch.GetTimestamp();
                 if (single) entries.Clear();
-                else entries.RemoveAll(entry => entry.Expires <= now || entry.Changes == changes);
+                else entries.RemoveAll(entry => entry.Expires <= now || entry.Item == item);
 
                 int index = entries.FindIndex(entry => entry.Order <= order);
                 if (index < 0) index = entries.Count;
                 if (index == MaxVisibleLines) return;
                 if (entries.Count == MaxVisibleLines) entries.RemoveAt(entries.Count - 1);
-                entries.Insert(index, new Entry(changes, message, order, now + settings.ChangeLogDisplayTime * Stopwatch.Frequency));
+                entries.Insert(index, new Entry(item, message, order, now + settings.ChangeLogDisplayTime * Stopwatch.Frequency));
                 displayedSequence = Math.Max(order, displayedSequence);
                 messages = null;
             }
@@ -128,7 +115,7 @@ namespace Crash.Helper
             lock (gate)
             {
                 displayedSequence = clearedSequence = ++sequence;
-                lastChanges = null;
+                lastPublished.Clear();
                 entries.Clear();
                 messages = Array.Empty<string>();
             }

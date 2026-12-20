@@ -16,12 +16,12 @@ namespace Crash.Helper.Memory.Respawn
         private static readonly long ShortDurationBits = BitConverter.ToUInt32(ShortDuration, 0);
         private RuntimeMemory memory;
         private DeathAnimationVariable duration, bonusRound;
-        private DeathSequenceTimings specialAnimations;
+        private DeathSequenceTimings specialAnimations, giantBearTimings;
         private BonusFailureTiming bonusFailureTiming;
         private BonusCountPatch bonusCountPatch;
         private CheckpointFadePatch checkpointFadePatch;
         private bool bonusFailureTimingApplied;
-        private long nextSpecialLookup, nextBonusFailureLookup;
+        private long nextSpecialLookup, nextBonusFailureLookup, nextGiantBearLookup;
         private byte[] original;
         private CancellationTokenSource cancellation;
         private Task worker;
@@ -53,7 +53,11 @@ namespace Crash.Helper.Memory.Respawn
                             try { RestoreTimings(specialAnimations); }
                             finally
                             {
-                                try { ResetBonusFailureTiming(); }
+                                try
+                                {
+                                    try { RestoreTimings(giantBearTimings); }
+                                    finally { ResetBonusFailureTiming(); }
+                                }
                                 finally { checkpointFadePatch?.Dispose(); checkpointFadePatch = null; }
                             }
                         }
@@ -62,11 +66,12 @@ namespace Crash.Helper.Memory.Respawn
                     duration = null;
                     original = null;
                     specialAnimations = null;
+                    giantBearTimings = null;
                     bonusFailureTiming = null;
                     bonusFailureTimingApplied = false;
                     bonusCountPatch = null;
                     checkpointFadePatch = null;
-                    nextSpecialLookup = nextBonusFailureLookup = 0;
+                    nextSpecialLookup = nextBonusFailureLookup = nextGiantBearLookup = 0;
                     bonusRound = null;
                     memory?.Dispose(); memory = null;
                     if (!enabled || process.HasExited) return;
@@ -87,10 +92,12 @@ namespace Crash.Helper.Memory.Respawn
                             try
                             {
                                 if (memory.Process.HasExited) break;
+                                checkpointFadePatch.ClearInterruptedFade();
                                 UpdateDuration();
                                 UpdateSpecialAnimations();
                                 memory.ShortenDeathPlayback(specialAnimations);
                                 UpdateBonusFailureTiming();
+                                UpdateGiantBearTimings();
                                 reported = false;
                             }
                             catch (Exception ex) when (ProcessNative.ExitedDuringAccess(memory.Process, ex)) { break; }
@@ -179,6 +186,22 @@ namespace Crash.Helper.Memory.Respawn
             if (next != null && (next.Timings.Count == 0 || ApplyTimings(next) || next.HasPlayback))
                 specialAnimations = next;
             checkpointFadePatch.BindDeathPosition(specialAnimations);
+        }
+
+        private void UpdateGiantBearTimings()
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now < nextGiantBearLookup) return;
+            nextGiantBearLookup = now + Stopwatch.Frequency / 2;
+            // The chase belongs to the stage, independent of the player's current mount.
+            if (giantBearTimings != null)
+            {
+                if (memory.Matches(giantBearTimings.OwnerGuards) && memory.Matches(giantBearTimings.SettingGuards)) return;
+                RestoreTimings(giantBearTimings);
+                giantBearTimings = null;
+            }
+            var next = memory.FindGiantBearDeathTimings();
+            if (next != null && ApplyTimings(next)) giantBearTimings = next;
         }
 
         private void UpdateBonusFailureTiming()

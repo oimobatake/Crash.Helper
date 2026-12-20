@@ -134,6 +134,13 @@ namespace Crash.Helper.Memory.Respawn
             code.Branch("draw", 0x0F, 0x84);
             code.Emit(0x4D, 0x3B, 0x82); code.Int(0xA8); // Only its main screen fade can be masked.
             code.Branch("draw", 0x0F, 0x85);
+            // A same-map reload can cancel the checkpoint before its fade-in callback.
+            // The map name survives that transition, but the fade owner does not.
+            code.Rip(memory.Base + memory.Profile.Restart.StreamingManager, 0x4C, 0x8B, 0x15);
+            code.Emit(0x4D, 0x85, 0xD2);
+            code.Branch("clear", 0x0F, 0x84);
+            code.Emit(0x41, 0xF7, 0x42, 0x28, 0xFF, 0x00, 0xFF, 0x00);
+            code.Branch("clear", 0x0F, 0x85);
             code.Rip(scene, 0x4C, 0x8B, 0x15);
             code.Rip(state + 16, 0x4C, 0x3B, 0x15);
             code.Branch("clear", 0x0F, 0x85);
@@ -254,6 +261,17 @@ namespace Crash.Helper.Memory.Respawn
             code.Emit(0x41, 0x5A, 0x58, 0x9D);
             code.Emit(original[3]);
             code.Rip(nativeSet, 0xE9);
+        }
+
+        internal void ClearInterruptedFade()
+        {
+            // Some loads never draw the main fade. Recheck under suspension before clearing ownership.
+            if (memory.Number(state + 4, 4) == 0 || !LoadingMemory.Read(memory.Process, memory.Profile.Loading, memory.Base)) return;
+            memory.WhilePaused(() =>
+            {
+                if (LoadingMemory.Read(memory.Process, memory.Profile.Loading, memory.Base))
+                    memory.Write(state + 4, new byte[28]);
+            });
         }
 
         internal void BindDeathPosition(DeathSequenceTimings binding)

@@ -143,6 +143,10 @@ namespace Crash.Helper.Memory
             {
                 code.Emit(0x45, 0x3B, 0x7D, TimerDisplayPacket.Count);
                 code.Branch(prefix + "HideIfCreated", 0x0F, 0x83);
+                // Unused log slots have no text. Hide previously visible rows without allocating new ones.
+                TimerEntry(code);
+                code.Emit(0x41, 0x83, 0x3A, 0);
+                code.Branch(prefix + "HideIfCreated", 0x0F, 0x84);
             }
             EmitTextSlot(code, data, timer, 0);
             code.Emit(0x48, 0x85, 0xC0);

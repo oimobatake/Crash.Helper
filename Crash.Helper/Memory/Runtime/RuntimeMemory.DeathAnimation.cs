@@ -237,6 +237,81 @@ namespace Crash.Helper.Memory.Runtime
         private void AddVehicleDeathTimers(DeathSequenceTimings result, long actor, long component) =>
             AddPlaybackTimers(result, actor, component, 0, false, "InternalStore__timer_id_mqbq83dm", "InternalStore__timer_id_eb4t7h23");
 
+        internal DeathSequenceTimings FindGiantBearDeathTimings()
+        {
+            const string map = "crash2/l215_unbearable/l215_unbearable";
+            long scene = Base + Profile.CurrentLevel[0];
+            if (!string.Equals(Text(scene), map, StringComparison.OrdinalIgnoreCase)) return null;
+
+            var result = new DeathSequenceTimings();
+            var guards = result.OwnerGuards;
+            Capture(guards, scene); Capture(guards, scene + 8); Capture(guards, scene + 16);
+            long manager = Pointer(guards, Base + Profile.Restart.StreamingManager, allowMissing: true);
+            if (manager == 0 || (Number(manager + 0x28, 4) & 0xFF00FF) != 0) return null;
+            foreach (long level in StreamingEntries(manager + 0x10, guards, 32, out _))
+            {
+                if (level == 0 || TypeName(level) != "CStandardStreamingLevel" ||
+                    !string.Equals(Text(Number(level + 0x30)), map, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (long chunk in StreamingEntries(level + 0x18, guards, 128, out _))
+                {
+                    if (chunk == 0 || Number(chunk + 0x28, 4) != 2) continue;
+                    var directories = StreamingEntries(chunk + 0x78, guards, 8192, out long files);
+                    for (int i = 0; i < directories.Length; i++)
+                    {
+                        long file = directories[i];
+                        if (file == 0 || Number(file + 0x7C, 4) == 0 || TypeName(file) != "igObjectDirectory") continue;
+                        long path = Number(file + 0x20);
+                        if (path == 0 || !string.Equals(Text(path), "maps:/" + map + "_enemies.igz", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (Capture(guards, chunk + 0x28, 4) != 2 ||
+                            Capture(guards, files + i * 8L) != file || Capture(guards, file + 0x20) != path) return null;
+                        return BindGiantBearDeathTimings(result, file);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private DeathSequenceTimings BindGiantBearDeathTimings(DeathSequenceTimings result, long directory)
+        {
+            const string graph = "Scripts.Graph.Hazard_HavokBased_Chase_Behavior";
+            var guards = result.SettingGuards;
+            Capture(guards, directory);
+            if (Capture(guards, directory + 0x7C, 4) == 0) return null;
+            long names = Pointer(guards, directory + 0x38);
+            long objects = Pointer(guards, directory + 0x28);
+            long[] entries = List(objects, guards, 65536, false);
+            if (entries.Length == 0 || Capture(guards, names + 0x10, 4) != entries.Length ||
+                Number(names + 0x18, 4) < entries.Length * 16L) return null;
+            long array = Number(objects + 0x20);
+            byte[] labels = Read(Pointer(guards, names + 0x20), entries.Length * 16);
+            var sections = new HashSet<string>(StringComparer.Ordinal)
+                { "Section01_Bear", "Section02_Bear", "Section03_Bear", "Section04_Bear" };
+            fieldCache.Clear();
+            for (int i = 0; i < entries.Length && sections.Count != 0; i++)
+            {
+                long entity = entries[i], name = BitConverter.ToInt64(labels, i * 16);
+                if (entity == 0 || name == 0 || !sections.Remove(Text(name))) continue;
+                if (Capture(guards, array + i * 8L) != entity || TypeName(entity) != "CEntity") return null;
+                long components = Pointer(guards, entity + 0x18, allowMissing: true);
+                if (components == 0) return null;
+                foreach (long script in List(components, guards, 128))
+                {
+                    if (script == 0 || TypeName(script) != graph || Capture(guards, script + 0x18) != entity) continue;
+                    long data = Pointer(guards, script + 0x10);
+                    if (TypeName(data) != graph + "Data") return null;
+                    Capture(guards, data);
+                    var fields = Fields(data);
+                    if (!fields.TryGetValue("Float_id_uwr4ewve", out int offset)) return null;
+                    // A positive delay keeps the Giant Bear's DeathSequenceStarted stop callback active.
+                    long address = ScriptFieldStorage(data, fields, guards) + offset;
+                    if (BitConverter.ToSingle(Read(address, 4), 0) != 0.5f) return null;
+                    result.Timings.Add(new DeathSequenceTiming(address, 0.5f, ShortDeathDuration));
+                    break;
+                }
+            }
+            return result.Timings.Count == 4 ? result : null;
+        }
+
         private void AddRideImpactLiftOverride(DeathSequenceTimings result, long rider, string type, string field, float original)
         {
             var guards = result.SettingGuards;

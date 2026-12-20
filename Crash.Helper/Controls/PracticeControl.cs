@@ -31,12 +31,12 @@ namespace Crash.Helper.Controls
             Text = "Practice"; Size = new Size(285, 78); Margin = new Padding(0, 5, 0, 0);
             Controls.AddRange(new Control[] { autoLevelRestart, instantRespawn, levelTimer, disableFade });
             RefreshAvailability();
-            autoLevelRestart.CheckedChanged += (s, e) =>
+            autoLevelRestart.CheckedChanged += (s, e) => RefreshAvailability();
+            instantRespawn.CheckedChanged += (s, e) =>
             {
                 RefreshAvailability();
-                if (autoLevelRestart.Checked) instantRespawn.Checked = false;
+                ConfigureRespawn();
             };
-            instantRespawn.CheckedChanged += (s, e) => ConfigureRespawn();
             disableFade.CheckedChanged += (s, e) =>
             {
                 FadeWriteDisabledChanged?.Invoke(disableFade.Checked);
@@ -55,7 +55,8 @@ namespace Crash.Helper.Controls
         private void RefreshAvailability()
         {
             Enabled = !closing && !updateSuspended && process != null && profile != null;
-            levelTimer.Enabled = autoLevelRestart.Enabled = profile?.Restart != null;
+            levelTimer.Enabled = profile?.Restart != null;
+            autoLevelRestart.Enabled = profile?.Restart != null && !instantRespawn.Checked;
             instantRespawn.Enabled = profile?.Respawn != null && !autoLevelRestart.Checked;
         }
 

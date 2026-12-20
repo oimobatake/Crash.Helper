@@ -41,7 +41,8 @@ namespace Crash.Helper.Memory
             var packet = new byte[Size];
             bool sharedSide = side == changeSide;
             int changeCount = Math.Min(changeMessages?.Length ?? 0, sharedSide ? 1 : ChangeLog.MaxVisibleLines);
-            int index = display == null ? 0 : WriteTimer(packet, side, display, singleSplit, splitOnly, segmentTime, clearTime,
+            // Keep each log row on its own menu-font object even when timer parts appear or disappear.
+            int count = display == null ? changeCount : WriteTimer(packet, side, display, singleSplit, splitOnly, segmentTime, clearTime,
                 sharedSide ? TimerMargin + MainRowHeight : TimerMargin);
             if (changeCount != 0)
             {
@@ -50,10 +51,10 @@ namespace Crash.Helper.Memory
                 float x = right ? -EnabledDisplayCode.HorizontalMargin - width : EnabledDisplayCode.HorizontalMargin;
                 int alignment = right ? RightSide | RightAligned : LeftAligned;
                 for (int row = 0; row < changeCount; row++)
-                    Write(packet, index++, changeMessages[row], ChangeLogStyle, x, TimerMargin + row * MainRowHeight,
+                    Write(packet, row, changeMessages[row], ChangeLogStyle, x, TimerMargin + row * MainRowHeight,
                         width, MainTextHeight, alignment, row);
             }
-            BitConverter.GetBytes(index).CopyTo(packet, Count);
+            BitConverter.GetBytes(count).CopyTo(packet, Count);
             return packet;
         }
 
@@ -70,7 +71,7 @@ namespace Crash.Helper.Memory
             float mainHeight = splitOnly ? 0f : MainRowHeight;
             float height = mainHeight + (splitCount + (showClearTime ? 1 : 0)) * SplitRowHeight;
             float scale = height > MaxHeight ? MaxHeight / height : 1f;
-            int index = 0;
+            int index = ChangeLog.MaxVisibleLines;
             float Left(float rowWidth) => right ? -EnabledDisplayCode.HorizontalMargin - rowWidth * scale : EnabledDisplayCode.HorizontalMargin;
 
             if (!splitOnly)
