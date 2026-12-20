@@ -96,9 +96,6 @@ namespace Crash.Helper.Memory
 		{
 			Lives.Refresh();
 			Masks.Refresh();
-			LoadMap.Refresh();
-            CurrentLevel.Refresh();
-			//Restart.Refresh();
         }
 	}
 }

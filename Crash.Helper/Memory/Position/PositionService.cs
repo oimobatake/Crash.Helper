@@ -39,14 +39,24 @@ namespace Crash.Helper.Memory.Position
         internal bool CanWrite { get { lock (sync) return !UsesEngine || (engineBinding != null && engineBinding.Writable); } }
         private bool UsesEngine => profile?.PositionStores != null;
 
-        private void ReleaseEngine()
+        private void ReleaseEngine(bool retain = false)
         {
             CompleteTeleport(false);
             ClearFreezeRelease();
-            try { enginePatch?.Dispose(); }
+            try
+            {
+                enginePatch?.Deactivate();
+                if (enginePatch?.Pending == true) retain = false;
+            }
             catch (Exception ex) when (ProcessNative.ExitedDuringAccess(engineMemory?.Process, ex)) { }
-            enginePatch = null;
-            engineMemory?.Dispose(); engineMemory = null;
+            // Disable every hook, but keep the prepared code for this game session.
+            if (retain && engineMemory != null && !engineMemory.Process.HasExited)
+                engineMemory.ResetPlayerCache();
+            else
+            {
+                enginePatch = null;
+                engineMemory?.Dispose(); engineMemory = null;
+            }
             engineBinding = null; enginePosition = null; engineManual = new float?[3]; engineElapsed = 0;
         }
 
@@ -105,7 +115,8 @@ namespace Crash.Helper.Memory.Position
                 }
                 if (replaced || profile != memoryProfile)
                 {
-                    ReleaseEngine();
+                    ReleaseEngine(engineMemory != null && (process == null ||
+                        (!engineMemory.Process.HasExited && process.Id == engineMemory.Process.Id && memoryProfile == engineMemory.Profile)));
                     capture = (bool[])axes.Clone(); fadePosition = null; fadeSuspended = false; loadingReset = false;
                     contiguousPosition = HasContiguousPosition(memoryProfile?.Position);
                 }
@@ -267,8 +278,9 @@ namespace Crash.Helper.Memory.Position
                 ClearFreezeRelease();
                 if (engineBinding != null) bindingVersion++;
                 enginePatch.Cancel(); enginePatch.RestoreWhenIdle(); engineBinding = null; enginePosition = null;
-                engineManual = new float?[3]; engineElapsed = 0; frozen = new bool[3]; adjustments = new int[3];
-                loadingReset = true; capture = new bool[3]; return false;
+                Array.Clear(engineManual, 0, 3); engineElapsed = 0;
+                Array.Clear(frozen, 0, 3); Array.Clear(adjustments, 0, 3);
+                loadingReset = true; Array.Clear(capture, 0, 3); return false;
             }
             if (!currentBinding.Same(engineBinding))
             {
@@ -285,7 +297,7 @@ namespace Crash.Helper.Memory.Position
             }
             // Pooled actors can keep the same address and ID while their ownership guards change.
             engineBinding = currentBinding;
-            enginePosition = enginePatch.Read(engineBinding);
+            enginePosition = enginePatch.Read(engineBinding, justValidated: true);
             if (releaseCommand != 0 && enginePatch.CompletedCommand >= releaseCommand)
             {
                 if (enginePatch.CompletedCommand == releaseCommand && enginePatch.CommandSucceeded)
@@ -326,6 +338,11 @@ namespace Crash.Helper.Memory.Position
                 engineElapsed = 0;
                 return true;
             }
+            if (!moving && engineBinding.Parent == 0)
+            {
+                enginePatch.RestoreWhenIdle();
+                return false;
+            }
             for (int axis = 0; axis < 3; axis++) if (frozen[axis] && capture[axis])
             { values[axis] = enginePosition[axis]; capture[axis] = false; }
             var update = new float?[3]; var delta = HotkeyDelta(engineElapsed);
@@ -344,7 +361,7 @@ namespace Crash.Helper.Memory.Position
             }
             bool writes = update.Any(value => value.HasValue);
             bool manual = engineManual.Any(value => value.HasValue);
-            bool attached = engineMemory.Number(engineBinding.Actor + 0x10) != 0;
+            bool attached = engineBinding.Parent != 0;
             if ((writes || attached) && enginePatch.Submit(engineBinding, writes ? update : null))
             {
                 if (manual && teleportCompletion != null && teleportCommand == 0) teleportCommand = enginePatch.SubmittedCommand;

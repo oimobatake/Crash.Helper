@@ -15,6 +15,7 @@ namespace Crash.Helper.Memory.LevelLock
         private readonly byte?[] pattern;
         private long injection, cave, control, dataPage;
         private int dataOffset, originalOffset;
+        private readonly Dictionary<string, long> storedNames = new Dictionary<string, long>(StringComparer.Ordinal);
         private byte[] patch;
         private bool installed;
 
@@ -177,7 +178,8 @@ namespace Crash.Helper.Memory.LevelLock
                 cave = allocated;
             }
             // Each name is immutable, so a thread already in the trampoline cannot see a torn update.
-            long nameAddress = StoreName(bytes);
+            if (!storedNames.TryGetValue(name, out long nameAddress))
+                storedNames.Add(name, nameAddress = StoreName(bytes));
             cancellation.ThrowIfCancellationRequested();
             ProcessNative.WhilePaused(handle, process, () =>
             {
@@ -205,7 +207,7 @@ namespace Crash.Helper.Memory.LevelLock
 
         internal void Disable()
         {
-            if (cave == 0 || process.HasExited) { installed = false; return; }
+            if (!installed || process.HasExited) { installed = false; return; }
             ProcessNative.WhilePaused(handle, process, () =>
             {
                 Write(control, new byte[] { 0 });

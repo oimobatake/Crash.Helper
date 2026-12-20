@@ -57,6 +57,12 @@ namespace Crash.Helper.Memory.Runtime
             if (Number(Number(actor) + Profile.ActorTeleportSlot) != Base + Profile.ActorTeleport) throw new InvalidOperationException("The actor teleport method does not match.");
             return id;
         }
+        internal void ResetPlayerCache()
+        {
+            cachedPlayer = null;
+            fieldCache.Clear();
+        }
+
         internal PlayerBinding Player()
         {
             PlayerUnavailableReason = null;
@@ -190,14 +196,14 @@ namespace Crash.Helper.Memory.Runtime
             catch (Win32Exception) { return 0; }
             catch (InvalidOperationException) { return 0; }
         }
-        internal float[] UnattachedPosition(PlayerBinding binding)
+        internal float[] UnattachedPosition(PlayerBinding binding, bool justValidated = false)
         {
             try
             {
-                if (binding == null || !Matches(binding.Guards) || Number(binding.Actor + 0x10) != 0) return null;
+                if (binding == null || (!justValidated && !Matches(binding.Guards)) || binding.Parent != 0) return null;
                 var data = Read(binding.Actor + 0x20, 12);
-                var result = Enumerable.Range(0, 3).Select(i => BitConverter.ToSingle(data, i * 4)).ToArray();
-                return result.All(Finite) && Number(binding.Actor + 0x10) == 0 && Matches(binding.Guards) ? result : null;
+                var result = new[] { BitConverter.ToSingle(data, 0), BitConverter.ToSingle(data, 4), BitConverter.ToSingle(data, 8) };
+                return Finite(result[0]) && Finite(result[1]) && Finite(result[2]) && Matches(binding.Guards) ? result : null;
             }
             catch (Win32Exception) { return null; }
         }

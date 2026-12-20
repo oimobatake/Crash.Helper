@@ -13,6 +13,7 @@ namespace Crash.Helper.Memory.Position
         private readonly byte[] jump;
         private static readonly byte[] Original = { 0x48, 0x89, 0x5C, 0x24, 8 };
         private bool installed, pending;
+        private readonly byte[] command = new byte[8192];
         private PlayerBinding submitted;
         private float[] lastPosition;
         private PlayerBinding lastBinding;
@@ -86,15 +87,16 @@ namespace Crash.Helper.Memory.Position
             }
             pending = false;
         }
-        internal float[] Read(PlayerBinding binding)
+        internal float[] Read(PlayerBinding binding, bool justValidated = false)
         {
             Poll();
-            return memory.UnattachedPosition(binding) ?? (binding.SameActor(lastBinding) && lastPosition != null && lastPosition.All(RuntimeMemory.Finite) ? (float[])lastPosition.Clone() : null);
+            return memory.UnattachedPosition(binding, justValidated) ?? (binding.SameActor(lastBinding) && lastPosition != null && lastPosition.All(RuntimeMemory.Finite) ? (float[])lastPosition.Clone() : null);
         }
         internal bool Submit(PlayerBinding binding, float?[] values)
         {
             Poll(); if (pending || binding == null || (values != null && !binding.Writable) || !memory.Matches(binding.Guards)) return false;
-            var bytes = new byte[8192]; int mask = 0;
+            var bytes = command; int mask = 0;
+            Array.Clear(bytes, 0, 96);
             if (values != null) for (int i = 0; i < 3; i++) if (values[i].HasValue)
             {
                 float value = values[i].Value;
@@ -131,10 +133,14 @@ namespace Crash.Helper.Memory.Position
             memory.WhilePaused(() => { memory.Require(hook, jump); memory.WriteCode(hook, Original); installed = false; });
             // Reuse the code for later commands. An in-flight epilogue can still execute here.
         }
-        public void Dispose()
+        public void Dispose() => Deactivate();
+
+        internal void Deactivate()
         {
             if (memory.Process.HasExited) return;
-            Cancel(); writeFilter = null;
+            Cancel();
+            lastBinding = submitted = null;
+            lastPosition = null;
             // A claimed command already owns its immutable packet and can finish through the original getter.
             if (installed)
                 memory.WhilePaused(() => { memory.Require(hook, jump); memory.WriteCode(hook, Original); installed = false; });

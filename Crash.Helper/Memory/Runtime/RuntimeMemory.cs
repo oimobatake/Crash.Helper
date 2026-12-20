@@ -43,9 +43,13 @@ namespace Crash.Helper.Memory.Runtime
             ProcessNative.Check(ProcessNative.ReadProcessMemory(Handle, new IntPtr(address), bytes, (UIntPtr)size, out count) && count.ToUInt64() == (ulong)size, "Read engine transform");
             return bytes;
         }
+        [ThreadStatic] private static byte[] scalar;
         internal long Number(long address, int size = 8)
         {
-            var bytes = Read(address, size);
+            if (size != 1 && size != 4 && size != 8) throw new ArgumentOutOfRangeException(nameof(size));
+            var bytes = scalar ?? (scalar = new byte[8]);
+            ProcessNative.Check(ProcessNative.ReadProcessMemory(Handle, new IntPtr(address), bytes, (UIntPtr)size, out var read)
+                && read.ToUInt64() == (ulong)size, "Read engine value");
             return size == 8 ? BitConverter.ToInt64(bytes, 0) : size == 4 ? BitConverter.ToUInt32(bytes, 0) : bytes[0];
         }
         internal void Write(long address, byte[] bytes)
@@ -86,6 +90,11 @@ namespace Crash.Helper.Memory.Runtime
                     if (guard.Size == 8)
                     {
                         while (i + count < entries.Count && entries[i + count].Size == 8 && entries[i + count].Address == guard.Address + count * 8L) count++;
+                        if (count == 1)
+                        {
+                            if (Number(guard.Address) != guard.Value) return false;
+                            continue;
+                        }
                         var bytes = Read(guard.Address, count * 8);
                         for (int j = 0; j < count; j++) if (BitConverter.ToInt64(bytes, j * 8) != entries[i + j].Value) return false;
                         i += count - 1;

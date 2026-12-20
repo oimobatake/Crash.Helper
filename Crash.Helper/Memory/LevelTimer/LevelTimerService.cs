@@ -104,6 +104,9 @@ namespace Crash.Helper.Memory
             private void Sample(RuntimeMemory memory)
             {
                 var state = memory.ReadLevelTimerStage();
+                if (state.Loading || state.Streaming || state.Instance == 0 || run == null ||
+                    state.Instance != lastInstance || !SameMap(run.Map, state.Map))
+                    memory.ResetCheckpointCache();
                 long now = Stopwatch.GetTimestamp();
                 UpdateSplitTriggers();
 

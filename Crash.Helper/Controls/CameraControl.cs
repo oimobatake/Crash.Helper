@@ -296,14 +296,16 @@ namespace Crash.Helper.Controls
             }
         }
 
-        private bool CanWrite(int axis) => !updateSuspended && available && ready && !changing && !closing && !loading && !playerDead && !IsLoading() && GroupEnabled && values != null &&
+        private bool CanWrite(int axis) => CanWrite(axis, CanToggleControls);
+        private bool CanWrite(int axis, bool controlsReady) => controlsReady && values != null &&
             (axis < 3 ? freezeXYZ.Checked : freezeYawPitch.Checked);
 
         private void UpdateState()
         {
+            bool controlsReady = CanToggleControls;
             for (int i = 0; i < editors.Length; i++)
             {
-                editors[i].Enabled = CanWrite(i);
+                editors[i].Enabled = CanWrite(i, controlsReady);
                 if (!editors[i].Focused) UpdateEditor(i);
             }
             freezeXYZ.Enabled = freezeYawPitch.Enabled = followPlayer.Enabled = orbitCamera.Enabled = available && ready && !changing && !closing && !loading && !playerDead;
@@ -313,11 +315,11 @@ namespace Crash.Helper.Controls
                 if (!orbitEditors[i].Focused) UpdateOrbitEditor(i);
             }
             saveButton.Enabled = available && ready && !changing && values != null && !closing && !loading && !playerDead && GroupEnabled;
-            teleportButton.Enabled = saved != null && (CanWrite(0) || CanWrite(3));
+            teleportButton.Enabled = saved != null && (CanWrite(0, controlsReady) || CanWrite(3, controlsReady));
             for (int axis = 0; axis < 8; axis++)
                 for (int side = 0; side < 2; side++)
-                    movementButtons[axis, side].Enabled = axis < 5 ? CanWrite(axis) && (axis >= 3 || !orbitCamera.Checked) : CanToggleControls && OrbitActive;
-            UpdateMovement();
+                    movementButtons[axis, side].Enabled = axis < 5 ? CanWrite(axis, controlsReady) && (axis >= 3 || !orbitCamera.Checked) : controlsReady && OrbitActive;
+            UpdateMovement(controlsReady);
         }
 
         private void UpdateEditor(int axis)
@@ -569,7 +571,9 @@ namespace Crash.Helper.Controls
             InputStateChanged?.Invoke();
         }
 
-        private void UpdateMovement()
+        private void UpdateMovement() => UpdateMovement(CanToggleControls);
+
+        private void UpdateMovement(bool controlsReady)
         {
             var directions = new int[5];
             if (!updateSuspended && available && ready && !changing && !closing && !loading && !playerDead && GroupEnabled)
@@ -582,13 +586,13 @@ namespace Crash.Helper.Controls
                 legacyUnits ? followDeadzone * 0.0254f : followDeadzone, followSpeed);
             service.SetOrbit(FollowSelected && freezeYawPitch.Checked && orbitCamera.Checked);
             var orbitDirections = new int[3];
-            if (CanToggleControls && OrbitActive)
+            if (controlsReady && OrbitActive)
                 for (int i = 0; i < orbitDirections.Length; i++)
                     orbitDirections[i] = Math.Sign((inputEnabled ? heldOrbitDirections[i] : 0) + (buttonHeld[i + 5, 1] ? 1 : 0) - (buttonHeld[i + 5, 0] ? 1 : 0));
             service.SetOrbitMovement(orbitDirections,
                 orbitHorizontalStep / CameraFollow.OrbitStepSeconds, orbitVerticalStep / CameraFollow.OrbitStepSeconds,
                 OrbitStepDistance / CameraFollow.OrbitStepSeconds);
-            bool useMouse = inputEnabled && mouseControl && CanWrite(3);
+            bool useMouse = inputEnabled && mouseControl && CanWrite(3, controlsReady);
             try
             {
                 // Orbit zoom uses the wheel even when mouse look is off.

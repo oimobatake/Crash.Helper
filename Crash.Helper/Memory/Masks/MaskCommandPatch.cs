@@ -14,6 +14,7 @@ namespace Crash.Helper.Memory.Masks
         internal bool Pending { get; private set; }
         internal bool Claimed => Pending && memory.Number(data, 4) == 0;
         private long sentAt;
+        private readonly byte[] command = new byte[4096];
 
         internal MaskCommandPatch(MaskMemory memory)
         {
@@ -111,8 +112,9 @@ namespace Crash.Helper.Memory.Masks
             }
             if (action == 2) guards = guards.Concat(new[] { new MaskGuard(snapshot.Binding.RuntimeStateAddress, unchecked((uint)snapshot.RuntimeState), 4) }).ToArray();
             if (guards.Length > MaskCommandCode.GuardLimit) throw new InvalidOperationException("Too many mask command guards.");
-            if (!memory.Matches(guards)) return;
-            var bytes = new byte[4096];
+            if (!memory.ValidateCommand(guards)) return;
+            var bytes = command;
+            Array.Clear(bytes, 0, bytes.Length);
             BitConverter.GetBytes(action).CopyTo(bytes, 8);
             BitConverter.GetBytes(guards.Length).CopyTo(bytes, 12);
             BitConverter.GetBytes(snapshot.Binding.Owner).CopyTo(bytes, 16);
@@ -181,7 +183,8 @@ namespace Crash.Helper.Memory.Masks
             ProcessNative.WhilePaused(memory.Handle, memory.Process, () => { memory.Require(hook, redirect); WriteCode(hook, original); installed = false; });
             // Reuse the block on the next event. An in-flight epilogue can still use its code.
         }
-        public void Dispose()
+        public void Dispose() => Deactivate();
+        internal void Deactivate()
         {
             Cancel();
             if (Pending) throw new InvalidOperationException("Wait for the active mask event to finish before removing its dispatcher.");

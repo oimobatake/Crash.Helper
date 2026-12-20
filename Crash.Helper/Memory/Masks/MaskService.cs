@@ -167,7 +167,7 @@ namespace Crash.Helper.Memory.Masks
                 stopping = null;
             }
         }
-        private static void Close(ref MaskCommandPatch patch, ref MaskMemory memory)
+        private static void Close(ref MaskCommandPatch patch, ref MaskMemory memory, bool retain = false)
         {
             try
             {
@@ -176,7 +176,12 @@ namespace Crash.Helper.Memory.Masks
                     patch.Cancel(); var watch = Stopwatch.StartNew();
                     while (patch.Pending && watch.ElapsedMilliseconds < 1000) { patch.Poll(); Thread.Sleep(1); }
                 }
-                patch?.Dispose();
+                patch?.Deactivate();
+                if (retain && memory != null && !memory.Process.HasExited)
+                {
+                    memory.ResetScene();
+                    return;
+                }
             }
             catch (Exception ex) when (ProcessNative.ExitedDuringAccess(memory?.Process, ex)) { }
             patch = null; memory?.Dispose(); memory = null;
@@ -203,7 +208,7 @@ namespace Crash.Helper.Memory.Masks
                     {
                         if (game == null || quit || game.HasExited)
                         {
-                            Close(ref patch, ref memory); CompleteStop(); Publish(MaskSnapshot.Unavailable);
+                            Close(ref patch, ref memory, retain: !quit && game == null); CompleteStop(); Publish(MaskSnapshot.Unavailable);
                             previousScene = null; appearanceScene = null; pendingInput = null; policy.Reset(); lastError = null;
                             if (quit) break;
                             wake.WaitOne(); continue;

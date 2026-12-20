@@ -30,6 +30,16 @@ namespace Crash.Helper.Memory.Runtime
         private const string CheckpointBody = "Scripts.Graph.common_Crate_Checkpoint_SpawnedData";
         private const string CheckpointSequence = "Scripts.Graph.common_Crate_Checkpoint_SequenceData";
 
+        private Dictionary<long, CheckpointCrateData> previousCrates;
+        private readonly Dictionary<long, string> checkpointTypes = new Dictionary<long, string>();
+
+        internal void ResetCheckpointCache()
+        {
+            previousCrates = null;
+            checkpointTypes.Clear();
+            fieldCache.Clear();
+        }
+
         internal LevelTimerCheckpoint[] LevelTimerCheckpoints(bool trackBreaks)
         {
             var guards = new List<RuntimeGuard>();
@@ -41,7 +51,7 @@ namespace Crash.Helper.Memory.Runtime
             var directCrates = new List<long>();
             var checkpoints = new List<LevelTimerCheckpoint>();
             var crateData = new Dictionary<long, CheckpointCrateData>();
-            var types = new Dictionary<long, string>();
+            var types = checkpointTypes;
             foreach (long callback in callbacks)
             {
                 if (callback == 0) continue;
@@ -71,7 +81,9 @@ namespace Crash.Helper.Memory.Runtime
                 catch (Win32Exception) { }
                 catch (InvalidOperationException) { }
             }
-            return Matches(guards) ? checkpoints.ToArray() : null;
+            if (!Matches(guards)) return null;
+            previousCrates = crateData;
+            return checkpoints.ToArray();
         }
 
         private long[] ReadLevelEntityCallbacks(List<RuntimeGuard> guards)
@@ -199,7 +211,8 @@ namespace Crash.Helper.Memory.Runtime
 
         private struct CheckpointCrateData
         {
-            internal long SpawnerConfig;
+            internal long SpawnerConfig, Table, Values;
+            internal byte[] Entries;
             internal bool IsCheckpoint;
         }
 
@@ -211,6 +224,14 @@ namespace Crash.Helper.Memory.Runtime
             if (data == 0) return result;
             if (known.TryGetValue(data, out result)) return result;
             long table = Number(data + 0x10);
+            if (table != 0 && previousCrates != null && previousCrates.TryGetValue(data, out var cached) &&
+                cached.Table == table && cached.Entries != null && Number(table + 0x10, 4) == cached.Entries.Length &&
+                Number(table + 0x18) == cached.Values)
+            {
+                // Reuse only classification. The spawned body, placement and break state are always live.
+                byte[] current = Read(cached.Values, cached.Entries.Length);
+                if (System.Linq.Enumerable.SequenceEqual(current, cached.Entries)) return known[data] = cached;
+            }
             if (table != 0 && CheckpointType(table, types) == "igComponentDataTable")
             {
                 long size = Number(table + 0x10, 4);
@@ -218,6 +239,9 @@ namespace Crash.Helper.Memory.Runtime
                 if (size > 0 && size <= 128 * 8 && size % 8 == 0 && values != 0)
                 {
                     byte[] entries = Read(values, (int)size);
+                    result.Table = table;
+                    result.Values = values;
+                    result.Entries = entries;
                     for (int slot = 0; slot < entries.Length; slot += 8)
                     {
                         long config = BitConverter.ToInt64(entries, slot);

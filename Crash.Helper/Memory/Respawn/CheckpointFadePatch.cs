@@ -53,7 +53,7 @@ namespace Crash.Helper.Memory.Respawn
         private readonly RuntimeMemory memory;
         private readonly RespawnMemoryProfile profile;
         private readonly byte[][] original, replacement;
-        private readonly long state;
+        private readonly long state, drawOriginal;
         private const int DeathPositionOffset = 32;
         private const int DeathPositionWritersOffset = 32;
         private const int DeathPositionWriterCount = 8;
@@ -159,7 +159,7 @@ namespace Crash.Helper.Memory.Respawn
             code.RipImmediate(owner, 0, 0x48, 0xC7, 0x05);
             code.Label("draw");
             code.Emit(0x41, 0x5A, 0x9D);
-            long drawOriginal = code.Address;
+            drawOriginal = code.Address;
             code.Emit(original[2]);
             code.Rip(memory.Base + profile.Sites[2] + original[2].Length, 0xE9);
 
@@ -167,7 +167,12 @@ namespace Crash.Helper.Memory.Respawn
             EmitDeathPositionProtection(code, scene);
             memory.Write(cave, code.Finish());
             memory.Protect(cave);
+            Install();
+        }
 
+        internal void Install()
+        {
+            if (installed) return;
             memory.WhilePaused(() =>
             {
                 RequireOriginal();
@@ -331,7 +336,9 @@ namespace Crash.Helper.Memory.Respawn
             }
         }
 
-        public void Dispose()
+        public void Dispose() => Uninstall();
+
+        internal void Uninstall()
         {
             if (!installed || memory.Process.HasExited) return;
             memory.WhilePaused(() =>

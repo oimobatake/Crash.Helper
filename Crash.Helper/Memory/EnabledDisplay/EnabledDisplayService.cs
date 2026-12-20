@@ -13,7 +13,7 @@ namespace Crash.Helper.Memory
         private EnabledDisplayPosition requestedPosition;
         private TimerDisplayPosition requestedTimerPosition;
         private LevelTimerDisplay requestedTimer;
-        private bool requestedSingleSplit, requestedSplitOnly, requestedSegmentTime;
+        private bool requestedSingleSplit, requestedSplitOnly, requestedSegmentTime, requestedClearTime;
         private string[] requestedChangeMessages;
         private TimerDisplayPosition requestedChangePosition;
         private string lastError;
@@ -33,7 +33,9 @@ namespace Crash.Helper.Memory
             }
             bool check = requestedProcess != process.Id || now >= nextCheck;
             if (!worker.IsCompleted || (!check && requestedPosition == position &&
-                requestedTimer == timer && requestedTimerPosition == timerPosition &&
+                (requestedTimer == timer || (splitOnly && timer != null && requestedTimer != null &&
+                    !timer.Finished && !requestedTimer.Finished && timer.Splits == requestedTimer.Splits)) &&
+                requestedClearTime == clearTime && requestedTimerPosition == timerPosition &&
                 requestedSingleSplit == singleSplit && requestedSplitOnly == splitOnly && requestedSegmentTime == segmentTime &&
                 requestedChangeMessages == changeMessages && requestedChangePosition == changePosition))
                 return;
@@ -44,6 +46,7 @@ namespace Crash.Helper.Memory
             requestedSingleSplit = singleSplit;
             requestedSplitOnly = splitOnly;
             requestedSegmentTime = segmentTime;
+            requestedClearTime = clearTime;
             requestedChangeMessages = changeMessages;
             requestedChangePosition = changePosition;
             if (check) nextCheck = now.AddMilliseconds(500);

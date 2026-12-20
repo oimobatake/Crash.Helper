@@ -94,9 +94,9 @@ namespace Crash.Helper.Memory
 			byte[] buffer = new byte[numBytes];
 			if (targetProcess == null || address == IntPtr.Zero) { return buffer; }
 
-			int bytesRead;
-			bool ok = WinAPI.ReadProcessMemory(targetProcess.Handle, address, buffer, numBytes, out bytesRead);
-			if (!ok || bytesRead != numBytes)
+			UIntPtr bytesRead;
+			bool ok = ProcessNative.ReadProcessMemory(targetProcess.Handle, address, buffer, (UIntPtr)numBytes, out bytesRead);
+			if (!ok || bytesRead != (UIntPtr)numBytes)
 			{
 				// return zeroed buffer on failure
 				return buffer;
@@ -111,9 +111,9 @@ namespace Crash.Helper.Memory
 			int last = OffsetAddress(targetProcess, ref address, offsets);
 			if (address == IntPtr.Zero) { return buffer; }
 
-			int bytesRead;
-			bool ok = WinAPI.ReadProcessMemory(targetProcess.Handle, address + last, buffer, numBytes, out bytesRead);
-			if (!ok || bytesRead != numBytes)
+			UIntPtr bytesRead;
+			bool ok = ProcessNative.ReadProcessMemory(targetProcess.Handle, address + last, buffer, (UIntPtr)numBytes, out bytesRead);
+			if (!ok || bytesRead != (UIntPtr)numBytes)
 			{
 				return buffer;
 			}
@@ -144,18 +144,18 @@ namespace Crash.Helper.Memory
 
 			StringBuilder sb = new StringBuilder();
 			byte[] data = new byte[128];
-			int bytesRead;
+			UIntPtr bytesRead;
 			int offset = 0;
 			bool invalid = false;
 			do
 			{
-				bool ok = WinAPI.ReadProcessMemory(targetProcess.Handle, address + offset, data, 128, out bytesRead);
-				if (!ok || bytesRead <= 0)
+				bool ok = ProcessNative.ReadProcessMemory(targetProcess.Handle, address + offset, data, (UIntPtr)128, out bytesRead);
+				if (!ok || bytesRead == UIntPtr.Zero)
 				{
 					break;
 				}
 				int i = 0;
-				while (i < bytesRead)
+				while (i < (int)bytesRead.ToUInt32())
 				{
 					byte d = data[i++];
 					if (d == 0)
@@ -173,12 +173,12 @@ namespace Crash.Helper.Memory
 				{
 					sb.Append(Encoding.ASCII.GetString(data, 0, i));
 				}
-				if (i < bytesRead || invalid)
+				if (i < (int)bytesRead.ToUInt32() || invalid)
 				{
 					break;
 				}
 				offset += 128;
-			} while (bytesRead > 0);
+			} while (bytesRead != UIntPtr.Zero);
 
 			return invalid ? string.Empty : sb.ToString();
 		}
@@ -278,9 +278,9 @@ namespace Crash.Helper.Memory
 
 			if (buffer == null || buffer.Length == 0) { return; }
 
-			int bytesWritten;
-			bool ok = WinAPI.WriteProcessMemory(targetProcess.Handle, address + last, buffer, buffer.Length, out bytesWritten);
-			if (!ok || bytesWritten != buffer.Length)
+			UIntPtr bytesWritten;
+			bool ok = ProcessNative.WriteProcessMemory(targetProcess.Handle, address + last, buffer, (UIntPtr)buffer.Length, out bytesWritten);
+			if (!ok || bytesWritten != (UIntPtr)buffer.Length)
 			{
 				// write failed - nothing to do (caller may retry)
 				return;
@@ -295,9 +295,9 @@ namespace Crash.Helper.Memory
 
 			if (value == null || value.Length == 0) { return; }
 
-			int bytesWritten;
-			bool ok = WinAPI.WriteProcessMemory(targetProcess.Handle, address + last, value, value.Length, out bytesWritten);
-			if (!ok || bytesWritten != value.Length)
+			UIntPtr bytesWritten;
+			bool ok = ProcessNative.WriteProcessMemory(targetProcess.Handle, address + last, value, (UIntPtr)value.Length, out bytesWritten);
+			if (!ok || bytesWritten != (UIntPtr)value.Length)
 			{
 				return;
 			}
@@ -306,11 +306,11 @@ namespace Crash.Helper.Memory
 		private static int OffsetAddress(this Process targetProcess, ref IntPtr address, params int[] offsets)
 		{
 			byte[] buffer = new byte[is64Bit ? 8 : 4];
-			int bytesRead;
+			UIntPtr bytesRead;
 			for (int i = 0; i < offsets.Length - 1; i++)
 			{
-				bool ok = WinAPI.ReadProcessMemory(targetProcess.Handle, address + offsets[i], buffer, buffer.Length, out bytesRead);
-				if (!ok || bytesRead != buffer.Length)
+				bool ok = ProcessNative.ReadProcessMemory(targetProcess.Handle, address + offsets[i], buffer, (UIntPtr)buffer.Length, out bytesRead);
+				if (!ok || bytesRead != (UIntPtr)buffer.Length)
 				{
 					address = IntPtr.Zero;
 					break;
@@ -411,10 +411,6 @@ namespace Crash.Helper.Memory
 		private static class WinAPI
 		{
 			[DllImport("kernel32.dll", SetLastError = true)]
-			public static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, [Out] byte[] lpBuffer, int dwSize, out int lpNumberOfBytesRead);
-			[DllImport("kernel32.dll", SetLastError = true)]
-			public static extern bool WriteProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, [Out] byte[] lpBuffer, int dwSize, out int lpNumberOfBytesWritten);
-			[DllImport("kernel32.dll", SetLastError = true)]
 			[return: MarshalAs(UnmanagedType.Bool)]
 			public static extern bool IsWow64Process(IntPtr hProcess, [MarshalAs(UnmanagedType.Bool)] out bool wow64Process);
 			[DllImport("psapi.dll", SetLastError = true)]
@@ -467,9 +463,7 @@ namespace Crash.Helper.Memory
 	public class MemorySearcher
 	{
 		[DllImport("kernel32.dll", SetLastError = true)]
-		private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, byte[] buffer, uint size, int lpNumberOfBytesRead);
-		[DllImport("kernel32.dll", SetLastError = true)]
-		private static extern int VirtualQueryEx(IntPtr hProcess, IntPtr lpAddress, out MemInfo lpBuffer, int dwLength);
+		private static extern UIntPtr VirtualQueryEx(IntPtr hProcess, IntPtr lpAddress, out MemInfo lpBuffer, UIntPtr dwLength);
 
 		public List<MemInfo> memoryInfo;
 		public Func<MemInfo, bool> MemoryFilter = delegate (MemInfo info) {
@@ -480,7 +474,7 @@ namespace Crash.Helper.Memory
 		{
 			MemInfo info = memoryInfo[index];
 			byte[] buff = new byte[(uint)info.RegionSize];
-			ReadProcessMemory(process.Handle, info.BaseAddress, buff, (uint)info.RegionSize, 0);
+			ProcessNative.ReadProcessMemory(process.Handle, info.BaseAddress, buff, (UIntPtr)buff.Length, out _);
 			return buff;
 		}
 		public IntPtr FindSignature(Process process, string signature)
@@ -586,8 +580,8 @@ namespace Crash.Helper.Memory
 			while (true)
 			{
 				MemInfo memInfo = new MemInfo();
-				int dump = VirtualQueryEx(pHandle, current, out memInfo, Marshal.SizeOf(memInfo));
-				if (dump == 0)
+				UIntPtr dump = VirtualQueryEx(pHandle, current, out memInfo, (UIntPtr)Marshal.SizeOf(memInfo));
+				if (dump == UIntPtr.Zero)
 				{
 					break;
 				}

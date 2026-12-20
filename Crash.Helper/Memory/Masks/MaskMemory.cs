@@ -24,6 +24,8 @@ namespace Crash.Helper.Memory.Masks
         internal long Actor, Owner, AddMethod, AddMeta, RemoveMethod, RemoveMeta, RefreshMethod, RefreshMeta, EndMethod, EndMeta;
         internal long SpawnMethod, SpawnMeta, ModelMethod, ModelMeta;
         internal long TintOnMethod, TintOnMeta, TintOffMethod, TintOffMeta, MinimumAddress;
+        // Static event descriptors are required for dispatch, not for reading the counter.
+        internal int DescriptorStart, DescriptorEnd;
         internal long InvincibilityTimer;
         internal long RuntimeStateAddress, SpawnedMaskAddress;
         internal MaskGuard SpawnedMaskField;
@@ -86,9 +88,13 @@ namespace Crash.Helper.Memory.Masks
             ProcessNative.Check(ProcessNative.ReadProcessMemory(Handle, new IntPtr(address), data, (UIntPtr)size, out count) && count.ToUInt64() == (ulong)size, "Read mask memory");
             return data;
         }
+        [ThreadStatic] private static byte[] scalar;
         internal long Number(long address, int size = 8)
         {
-            var data = Read(address, size);
+            if (size != 1 && size != 4 && size != 8) throw new ArgumentOutOfRangeException(nameof(size));
+            var data = scalar ?? (scalar = new byte[8]);
+            ProcessNative.Check(ProcessNative.ReadProcessMemory(Handle, new IntPtr(address), data, (UIntPtr)size, out var read)
+                && read.ToUInt64() == (ulong)size, "Read mask value");
             return size == 8 ? BitConverter.ToInt64(data, 0) : size == 4 ? (long)BitConverter.ToUInt32(data, 0) : data[0];
         }
         internal string Text(long address, int size = 180) => Encoding.UTF8.GetString(Read(address, size)).Split('\0')[0];
@@ -208,6 +214,7 @@ namespace Crash.Helper.Memory.Masks
             if (result.Owner == 0) throw new MaskNotReadyException("The current character has no mask manager.");
             if (Capture(guards, result.Owner + 0x18) != result.Actor || Capture(guards, result.Owner + 0x38) != ownerMeta)
                 throw new InvalidOperationException("The current character has no mask manager.");
+            result.DescriptorStart = guards.Count;
             var delegators = List(Pointer(guards, ownerMeta + 0xA0), "igVscDelegatorList", 4096, guards, out array);
             foreach (var entry in delegators)
             {
@@ -260,6 +267,7 @@ namespace Crash.Helper.Memory.Masks
             }
             if (result.AddMethod == 0 || result.RemoveMethod == 0 || result.RefreshMethod == 0 || result.EndMethod == 0 || result.SpawnMethod == 0 || result.ModelMethod == 0) throw new InvalidOperationException("Mask events are unavailable.");
             if (result.TintOnMethod == 0 || result.TintOffMethod == 0) throw new InvalidOperationException("Mask tint events are unavailable.");
+            result.DescriptorEnd = guards.Count;
             int fieldCount = checked((int)Number(ownerMeta + 0x18, 4));
             if (fieldCount < 1 || fieldCount > 1024) throw new InvalidOperationException("Invalid mask manager fields.");
             long fields = Number(ownerMeta + 0x28);
@@ -332,6 +340,34 @@ namespace Crash.Helper.Memory.Masks
             if (!storageFound || !deltaFound) throw new InvalidOperationException("The mask loss message layout does not match this build.");
         }
 
+        private bool MatchesLiveState(long pauseFlag)
+        {
+            for (int i = 0; i < binding.Guards.Count; i++)
+            {
+                if (i == binding.DescriptorStart) i = binding.DescriptorEnd;
+                if (i >= binding.Guards.Count) break;
+                var guard = binding.Guards[i];
+                if (guard.Address == pauseFlag) continue;
+                if (guard.Size == -4 ? Number(guard.Address, 4) < guard.Value :
+                    Number(guard.Address, guard.Size) != guard.Value) return false;
+            }
+            return true;
+        }
+
+        internal bool ValidateCommand(MaskGuard[] guards)
+        {
+            if (Matches(guards)) return true;
+            binding = null;
+            return false;
+        }
+
+        internal void ResetScene()
+        {
+            binding = null;
+            countAddress = 0;
+            variableGuards.Clear();
+        }
+
         internal MaskSnapshot Snapshot()
         {
             try { return ReadSnapshot(); }
@@ -353,7 +389,7 @@ namespace Crash.Helper.Memory.Masks
             if (scene == 0 || Number(scene + loadingOffsets[2], 1) != 0)
             { binding = null; return new MaskSnapshot { Count = count, Invincible = invincible, DamagedInvulnerable = damagedInvulnerable, Dead = dead, Paused = paused }; }
             // Pause blocks execution, not discovery/readback. Ignore only the pause-byte guard here.
-            if (binding == null || !Matches(binding.Guards.Where(g => g.Address != pause + pauseOffsets[1]))) binding = Discover();
+            if (binding == null || !MatchesLiveState(pause + pauseOffsets[1])) binding = Discover();
             return new MaskSnapshot { Count = count, Invincible = invincible, DamagedInvulnerable = damagedInvulnerable, Dead = dead, Paused = paused,
                 RuntimeState = unchecked((int)Number(binding.RuntimeStateAddress, 4)),
                 Minimum = checked((int)Number(binding.MinimumAddress, 4)),

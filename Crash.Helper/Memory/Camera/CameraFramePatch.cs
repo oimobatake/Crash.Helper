@@ -31,6 +31,7 @@ namespace Crash.Helper.Memory.Camera
         private long monitoredCamera, nextRailCheck, returnFromCamera;
         private List<RuntimeGuard> returnGuards;
         private byte[] jump;
+        private readonly byte[] framePacket = new byte[4096];
         private List<RuntimeGuard> binding;
         internal CameraFramePatch(RuntimeMemory memory)
         {
@@ -354,7 +355,9 @@ namespace Crash.Helper.Memory.Camera
             if (!memory.Matches(guards)) return false;
             long first = header + 4096;
             long slot = first + SelectSlot(first, memory.Number(header), memory.Number(header + 8)) * 4096L;
-            var bytes = new byte[4096]; BitConverter.GetBytes(epoch).CopyTo(bytes, 0);
+            var bytes = framePacket;
+            Array.Clear(bytes, 0, 256);
+            BitConverter.GetBytes(epoch).CopyTo(bytes, 0);
             bool controlling = !holding && actor != 0 && desired != null && !followSuspended;
             bool nativeOrbit = controlling && orbit && orbitPlayer != null && groups == 3;
             bool nativeFollow = controlling && followOffset != null && !nativeOrbit && (groups & 1) != 0;

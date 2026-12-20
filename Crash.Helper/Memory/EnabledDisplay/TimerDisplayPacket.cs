@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Linq;
 
 namespace Crash.Helper.Memory
 {
@@ -32,13 +33,21 @@ namespace Crash.Helper.Memory
             }
         }
 
+        private readonly byte[] packet = new byte[Size];
+        private readonly byte[] timeBlock = new byte[5 * EntrySize];
+        private static readonly string[] Pairs = Enumerable.Range(0, 100)
+            .Select(n => n.ToString("D2", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+
+        private static string PairAt(string time, int index)
+            => Pairs[(time[index] - '0') * 10 + time[index + 1] - '0'];
+
         private readonly string[] previous = new string[MaxParts];
         private readonly int[] revisions = new int[MaxParts];
 
         internal byte[] Build(TimerDisplayPosition side, LevelTimerDisplay display, bool singleSplit, bool splitOnly, bool segmentTime, bool clearTime,
             string[] changeMessages, TimerDisplayPosition changeSide)
         {
-            var packet = new byte[Size];
+            Array.Clear(packet, 0, Size);
             bool sharedSide = side == changeSide;
             int changeCount = Math.Min(changeMessages?.Length ?? 0, sharedSide ? 1 : ChangeLog.MaxVisibleLines);
             // Keep each log row on its own menu-font object even when timer parts appear or disappear.
@@ -122,15 +131,45 @@ namespace Crash.Helper.Memory
             // Narrow the gaps at the punctuation without narrowing the glyph boxes.
             float overlap = columns.SeparatorOverlap * scale;
             int alignment = sideFlag | Centered;
-            Write(packet, index++, time.Substring(0, colon), style, x, y, minutes, height, alignment);
+            Write(packet, index++, colon == 2 ? PairAt(time, 0) : time.Substring(0, colon), style, x, y, minutes, height, alignment);
             x += minutes - overlap;
             Write(packet, index++, ":", style, x, y, separator, height, alignment);
             x += separator - overlap;
-            Write(packet, index++, time.Substring(colon + 1, 2), style, x, y, pair, height, alignment);
+            Write(packet, index++, PairAt(time, colon + 1), style, x, y, pair, height, alignment);
             x += pair - overlap;
             Write(packet, index++, ".", style, x, y, separator, height, alignment);
             x += separator - overlap;
-            Write(packet, index++, time.Substring(colon + 4), style, x, y, pair, height, alignment);
+            Write(packet, index++, PairAt(time, colon + 4), style, x, y, pair, height, alignment);
+        }
+
+        // The packet layout is unchanged. Only the three digit pairs and their revisions change.
+        internal void UpdateTime(string time)
+        {
+            int first = ChangeLog.MaxVisibleLines + 1;
+            for (int i = 0; i < 3; i++)
+            {
+                int index = first + i * 2;
+                string pair = PairAt(time, i * 3);
+                if (previous[index] == pair) continue;
+                previous[index] = pair;
+                if (++revisions[index] == 0) revisions[index]++;
+                int text = TextStart + index * TextSize;
+                packet[text] = (byte)pair[0];
+                packet[text + 1] = (byte)pair[1];
+                BitConverter.GetBytes(revisions[index]).CopyTo(packet, Entries + index * EntrySize + Revision);
+            }
+        }
+
+        internal void Publish(Runtime.RuntimeMemory memory, long slot, bool full)
+        {
+            if (full) { memory.Write(slot, packet); return; }
+            // A free slot may be several frames old. Copy the entire clock, including unchanged pairs.
+            int first = ChangeLog.MaxVisibleLines + 1;
+            int entries = Entries + first * EntrySize, text = TextStart + first * TextSize;
+            Buffer.BlockCopy(packet, entries, timeBlock, 0, timeBlock.Length);
+            memory.Write(slot + entries, timeBlock);
+            Buffer.BlockCopy(packet, text, timeBlock, 0, timeBlock.Length);
+            memory.Write(slot + text, timeBlock);
         }
 
         private void Write(byte[] packet, int index, string text, int style, float x, float y, float width, float height, int alignment,

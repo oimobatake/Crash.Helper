@@ -63,17 +63,27 @@ namespace Crash.Helper.Memory
             }
         }
 
+        private static readonly object PauseGate = new object();
+        private static readonly int HelperId = Process.GetCurrentProcess().Id;
+
         internal static void WhilePaused(IntPtr handle, Process process, Action action)
         {
-            if (process.Id == Process.GetCurrentProcess().Id) throw new InvalidOperationException("Cannot patch the helper process itself.");
-            int result = NtSuspendProcess(handle);
-            if (result < 0) throw new InvalidOperationException("Could not pause game threads (0x" + result.ToString("X8") + ").");
-            try { action(); }
-            finally
+            if (process.Id == HelperId) throw new InvalidOperationException("Cannot patch the helper process itself.");
+            Exception failure = null;
+            lock (PauseGate)
             {
-                result = NtResumeProcess(handle);
-                if (result < 0 && !process.HasExited) throw new InvalidOperationException("Could not resume game threads (0x" + result.ToString("X8") + ").");
+                // Resolve errors after resume so outer exception filters cannot block a paused game.
+                int result = NtSuspendProcess(handle);
+                if (result < 0) throw new InvalidOperationException("Could not pause game threads (0x" + result.ToString("X8") + ").");
+                try { action(); }
+                catch (Exception ex) { failure = ex; }
+                finally
+                {
+                    result = NtResumeProcess(handle);
+                    if (result < 0 && !process.HasExited) throw new InvalidOperationException("Could not resume game threads (0x" + result.ToString("X8") + ").");
+                }
             }
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
         internal static void RelocateThreads(Process process, long injection, long originalTest, bool installing)

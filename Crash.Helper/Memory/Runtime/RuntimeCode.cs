@@ -74,9 +74,9 @@ namespace Crash.Helper.Memory.Runtime
                 BitConverter.GetBytes(guard.Size).CopyTo(bytes, offset + 16); BitConverter.GetBytes(guard.Mask).CopyTo(bytes, offset + 20);
             }
         }
-        internal static int SelectSlot(long first, long current, long inUse)
+        internal static int SelectSlot(long first, long current, long inUse, long stride = 4096)
         {
-            for (int i = 0; i < 3; i++) if (first + i * 4096L != current && first + i * 4096L != inUse) return i;
+            for (int i = 0; i < 3; i++) if (first + i * stride != current && first + i * stride != inUse) return i;
             throw new InvalidOperationException("No inactive transform command slot is available.");
         }
     }

@@ -26,6 +26,7 @@ namespace Crash.Helper.Memory.Respawn
         private CancellationTokenSource cancellation;
         private Task worker;
         private int generation;
+        private volatile bool disposed;
 
         internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled)
         {
@@ -36,7 +37,7 @@ namespace Crash.Helper.Memory.Respawn
                 try
                 {
                     if (version != Volatile.Read(ref generation)) return;
-                    enabled &= process != null && profile?.Respawn != null && !process.HasExited;
+                    enabled &= !disposed && process != null && profile?.Respawn != null && !process.HasExited;
                     if (enabled && memory != null && !memory.Process.HasExited && memory.Process.Id == process.Id && worker != null && !worker.IsCompleted) return;
                     if (cancellation != null)
                     {
@@ -58,7 +59,7 @@ namespace Crash.Helper.Memory.Respawn
                                     try { RestoreTimings(giantBearTimings); }
                                     finally { ResetBonusFailureTiming(); }
                                 }
-                                finally { checkpointFadePatch?.Dispose(); checkpointFadePatch = null; }
+                                finally { checkpointFadePatch?.Uninstall(); }
                             }
                         }
                     }
@@ -69,20 +70,20 @@ namespace Crash.Helper.Memory.Respawn
                     giantBearTimings = null;
                     bonusFailureTiming = null;
                     bonusFailureTimingApplied = false;
-                    bonusCountPatch = null;
-                    checkpointFadePatch = null;
                     nextSpecialLookup = nextBonusFailureLookup = nextGiantBearLookup = 0;
                     bonusRound = null;
-                    memory?.Dispose(); memory = null;
-                    if (!enabled || process.HasExited) return;
-                    memory = new RuntimeMemory(process, profile);
-                    try { checkpointFadePatch = new CheckpointFadePatch(memory); }
-                    catch
+                    if (memory != null && (disposed || memory.Process.HasExited ||
+                        (process != null && (memory.Process.Id != process.Id || memory.Profile != profile))))
                     {
+                        bonusCountPatch = null;
+                        checkpointFadePatch = null;
                         memory.Dispose();
                         memory = null;
-                        throw;
                     }
+                    if (!enabled || process.HasExited) return;
+                    if (memory == null) memory = new RuntimeMemory(process, profile);
+                    if (checkpointFadePatch == null) checkpointFadePatch = new CheckpointFadePatch(memory);
+                    else checkpointFadePatch.Install();
                     cancellation = new CancellationTokenSource(); var token = cancellation.Token;
                     worker = Task.Run(async () =>
                     {
@@ -147,14 +148,15 @@ namespace Crash.Helper.Memory.Respawn
                 {
                     if (!memory.Process.HasExited)
                     {
+                        if (!memory.Matches(duration.Guards))
+                        {
+                            var current = memory.FindDeathAnimationDuration();
+                            if (!SameDuration(current)) return;
+                            duration = current;
+                        }
                         memory.WhilePaused(() =>
                         {
-                            if (!memory.Matches(duration.Guards))
-                            {
-                                var current = memory.FindDeathAnimationDuration();
-                                if (!SameDuration(current)) return;
-                                duration = current;
-                            }
+                            if (!memory.Matches(duration.Guards)) return;
                             if (memory.Number(duration.Address, 4) == ShortDurationBits)
                                 memory.Write(duration.Address, original);
                         });
@@ -250,20 +252,20 @@ namespace Crash.Helper.Memory.Respawn
 
         private bool ApplyTimings(DeathSequenceTimings binding, bool failureOnly = false)
         {
-            bool applied = false;
+            var changed = new DeathSequenceTiming[binding.Timings.Count];
+            int written = 0;
             memory.WhilePaused(() =>
             {
                 if (!memory.Matches(binding.OwnerGuards) || !memory.Matches(binding.SettingGuards)) return;
                 if (failureOnly && (!memory.Matches(bonusRound.Guards) || memory.Number(bonusRound.Address, 1) != 1 || !memory.LocalPlayerDied())) return;
-                var changed = binding.Timings.Where(clip => memory.Read(clip.Address, 4).SequenceEqual(clip.Original)).ToArray();
-                int written = 0;
+                int count = 0;
+                foreach (var clip in binding.Timings)
+                    if (memory.Number(clip.Address, 4) == BitConverter.ToUInt32(clip.Original, 0))
+                        changed[count++] = clip;
                 try
                 {
-                    for (; written < changed.Length; written++)
+                    for (; written < count; written++)
                         memory.Write(changed[written].Address, changed[written].Shortened);
-                    binding.Timings.Clear();
-                    binding.Timings.AddRange(changed);
-                    applied = written != 0;
                 }
                 catch
                 {
@@ -272,7 +274,9 @@ namespace Crash.Helper.Memory.Respawn
                     throw;
                 }
             });
-            return applied;
+            binding.Timings.Clear();
+            for (int i = 0; i < written; i++) binding.Timings.Add(changed[i]);
+            return written != 0;
         }
 
         private void RestoreTimings(DeathSequenceTimings binding)
@@ -284,13 +288,17 @@ namespace Crash.Helper.Memory.Respawn
                 {
                     if (!memory.Matches(binding.SettingGuards)) return;
                     foreach (var clip in binding.Timings)
-                        if (memory.Read(clip.Address, 4).SequenceEqual(clip.Shortened))
+                        if (memory.Number(clip.Address, 4) == BitConverter.ToUInt32(clip.Shortened, 0))
                             memory.Write(clip.Address, clip.Original);
                 });
             }
             catch (Win32Exception) when (memory.Process.HasExited) { }
         }
 
-        public void Dispose() => ConfigureAsync(null, null, false).GetAwaiter().GetResult();
+        public void Dispose()
+        {
+            disposed = true;
+            ConfigureAsync(null, null, false).GetAwaiter().GetResult();
+        }
     }
 }

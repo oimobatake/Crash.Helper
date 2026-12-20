@@ -103,19 +103,26 @@ namespace Crash.Helper.Memory
             original = getter.GetterSetupAndCall.Skip(getter.GetterSetupAndCall.Length - 5).ToArray();
             long copy = site + 5 + BitConverter.ToInt32(original, 1);
             if (!MatchesCode(copy, VariantCopyEntry)) return;
-            memory.WhilePaused(() =>
+            long cave = memory.Allocate(site);
+            try
             {
-                if (!MatchesCode(setup, getter.GetterSetupAndCall) || !MatchesCode(copy, VariantCopyEntry)) return;
-                long cave = memory.Allocate(site);
                 pending = cave + 4096;
                 memory.Write(cave, Build(cave, pending, memory.Base, memory.Profile, copy, map, value));
                 memory.Protect(cave);
                 var callRedirect = RuntimeCode.Jump(site, cave);
                 callRedirect[0] = 0xE8;
                 memory.Write(pending, BitConverter.GetBytes(1));
-                redirect = callRedirect;
-                memory.WriteCode(site, redirect);
-            });
+                memory.WhilePaused(() =>
+                {
+                    if (!MatchesCode(setup, getter.GetterSetupAndCall) || !MatchesCode(copy, VariantCopyEntry)) return;
+                    redirect = callRedirect;
+                    memory.WriteCode(site, redirect);
+                });
+            }
+            finally
+            {
+                if (redirect == null) ProcessNative.VirtualFreeEx(memory.Handle, new IntPtr(cave), UIntPtr.Zero, 0x8000);
+            }
         }
 
         private static byte[] Build(long cave, long pending, long module, GameMemoryProfile profile,

@@ -25,6 +25,8 @@ namespace Crash.Helper.Memory
         private TimerDisplayPosition timerPosition;
         private readonly TimerDisplayPacket timerPacket = new TimerDisplayPacket();
         private LevelTimerDisplay timerDisplay;
+        private readonly bool[] currentLayout = new bool[3];
+        private bool packetReady;
         private bool timerSingleSplit, timerSplitOnly, timerSegmentTime, timerClearTime;
         private string[] changeMessages;
         private TimerDisplayPosition changePosition;
@@ -282,17 +284,30 @@ namespace Crash.Helper.Memory
             bool sameDisplay = timerDisplay == display || (splitOnly && timerDisplay != null && display != null &&
                 timerDisplay.Finished == display.Finished && timerDisplay.Splits == display.Splits &&
                 (!display.Finished || timerDisplay.Time == display.Time));
-            if (sameDisplay && (display == null || (timerPosition == side && timerSingleSplit == singleSplit && timerSplitOnly == splitOnly &&
+            bool sameLayout = packetReady && (display == null || (timerPosition == side && timerSingleSplit == singleSplit && timerSplitOnly == splitOnly &&
                 timerSegmentTime == segmentTime && timerClearTime == clearTime)) &&
-                changeMessages == newChangeMessages && changePosition == newChangePosition) return;
+                changeMessages == newChangeMessages && changePosition == newChangePosition;
+            if (sameDisplay && sameLayout) return;
+            bool clockOnly = sameLayout && display != null && timerDisplay != null && !splitOnly &&
+                !display.Finished && !timerDisplay.Finished && display.Splits == timerDisplay.Splits &&
+                display.Time.Length == 8 && timerDisplay.Time.Length == 8;
 
             long activeAddress = Data + EnabledDisplayCode.TimerActive;
             long active = memory.Number(activeAddress);
             long inUse = memory.Number(Data + EnabledDisplayCode.TimerInUse);
-            long slot = Data + EnabledDisplayCode.TimerPackets;
-            while (slot == active || slot == inUse) slot += TimerDisplayPacket.Size;
-            memory.Write(slot, timerPacket.Build(side, display, singleSplit, splitOnly, segmentTime, clearTime, newChangeMessages, newChangePosition));
+            long first = Data + EnabledDisplayCode.TimerPackets;
+            int index = RuntimeCode.SelectSlot(first, active, inUse, TimerDisplayPacket.Size);
+            long slot = first + index * TimerDisplayPacket.Size;
+            packetReady = false;
+            if (clockOnly) timerPacket.UpdateTime(display.Time);
+            else
+            {
+                Array.Clear(currentLayout, 0, currentLayout.Length);
+                timerPacket.Build(side, display, singleSplit, splitOnly, segmentTime, clearTime, newChangeMessages, newChangePosition);
+            }
+            timerPacket.Publish(memory, slot, !currentLayout[index]);
             memory.Write(activeAddress, BitConverter.GetBytes(slot));
+            currentLayout[index] = packetReady = true;
             timerDisplay = display;
             timerPosition = side;
             timerSingleSplit = singleSplit;

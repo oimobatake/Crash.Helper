@@ -188,9 +188,10 @@ namespace Crash.Helper.Controls
             {
                 if (memory == null || !Enabled || !memory.ProcessHooked) return;
 
-                if (storedLives >= 0)
+                int target = storedLives;
+                if (target >= 0 && memory.Lives.Read() != target && target == storedLives)
                 {
-                    memory.Lives.Write(storedLives);
+                    memory.Lives.Write(target);
                 }
             }, null, 0, 10);
         }
