@@ -326,8 +326,6 @@ namespace Crash.Helper.Memory.Camera
             Disable();
             owned?.Dispose();
             memory.Dispose();
-            // Reuse published pages on normal off/on cycles. Keep them until process exit
-            // when disposing, because an in-flight game thread can still be in the cave.
         }
     }
 }

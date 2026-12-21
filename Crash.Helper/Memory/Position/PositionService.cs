@@ -46,7 +46,8 @@ namespace Crash.Helper.Memory.Position
             try
             {
                 enginePatch?.Deactivate();
-                if (enginePatch?.Pending == true) retain = false;
+                if (!retain && enginePatch?.Pending == true && !engineMemory.Process.HasExited)
+                    throw new InvalidOperationException("Waiting for a position command to finish.");
             }
             catch (Exception ex) when (ProcessNative.ExitedDuringAccess(engineMemory?.Process, ex)) { }
             // Disable every hook, but keep the prepared code for this game session.
@@ -55,7 +56,7 @@ namespace Crash.Helper.Memory.Position
             else
             {
                 enginePatch = null;
-                engineMemory?.Dispose(); engineMemory = null;
+                engineMemory?.Retire(); engineMemory = null;
             }
             engineBinding = null; enginePosition = null; engineManual = new float?[3]; engineElapsed = 0;
         }
@@ -115,6 +116,7 @@ namespace Crash.Helper.Memory.Position
                 }
                 if (replaced || profile != memoryProfile)
                 {
+                    active = false;
                     ReleaseEngine(engineMemory != null && (process == null ||
                         (!engineMemory.Process.HasExited && process.Id == engineMemory.Process.Id && memoryProfile == engineMemory.Profile)));
                     capture = (bool[])axes.Clone(); fadePosition = null; fadeSuspended = false; loadingReset = false;
@@ -264,7 +266,7 @@ namespace Crash.Helper.Memory.Position
                     Read(moduleBase + profile.CurrentLevel[0], 1)[0] == 0) return false;
                 engineMemory = new RuntimeMemory(process, profile);
                 try { enginePatch = new PositionCommandPatch(engineMemory); }
-                catch { engineMemory.Dispose(); engineMemory = null; throw; }
+                catch { engineMemory.Retire(); engineMemory = null; throw; }
             }
             if (cancelFreezeUpdate)
             {
@@ -478,6 +480,16 @@ namespace Crash.Helper.Memory.Position
                 }
             }
             finally { lock (sync) ReleaseEngine(); if (precise) timeEndPeriod(1); }
+        }
+
+        internal void ReleaseInactive()
+        {
+            lock (sync)
+            {
+                active = false;
+                ReleaseEngine();
+                changed.Set();
+            }
         }
 
         internal Task ShutdownAsync()

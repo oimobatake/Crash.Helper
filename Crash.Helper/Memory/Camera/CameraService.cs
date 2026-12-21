@@ -233,7 +233,7 @@ namespace Crash.Helper.Memory.Camera
         [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);
         [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint period);
 
-        internal Task ConfigureAsync(Process process, CameraMemoryProfile profile, bool xyz, bool yawPitch)
+        internal Task ConfigureAsync(Process process, CameraMemoryProfile profile, bool xyz, bool yawPitch, bool release = false)
         {
             CancellationTokenSource request;
             lock (sync)
@@ -254,7 +254,12 @@ namespace Crash.Helper.Memory.Camera
                     request.Token.ThrowIfCancellationRequested();
                     active = false;
                     if (patch?.HasExited == true) { patch.Dispose(); patch = null; }
-                    if (process == null || profile == null || process.HasExited) { patch?.Disable(); return; }
+                    if (process == null || profile == null || process.HasExited)
+                    {
+                        if (release) { patch?.Dispose(); patch = null; }
+                        else patch?.Disable();
+                        return;
+                    }
                     if (patch != null && patch.ProcessId != process.Id) { patch.Dispose(); patch = null; }
                     if (patch == null) patch = new CameraPatch(process, profile);
                     try

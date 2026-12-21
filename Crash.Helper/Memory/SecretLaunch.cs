@@ -34,12 +34,13 @@ namespace Crash.Helper.Memory
         private long site, pending;
         private byte[] original, redirect;
         private long nextLookup, readySince;
+        private bool restorePending;
 
         internal bool Pending => age.IsRunning;
 
         internal void Begin(GameMemoryProfile profile, string mapPath, int secretValue)
         {
-            Stop();
+            Stop(true);
             targetProfile = profile;
             map = mapPath.ToLowerInvariant();
             value = secretValue;
@@ -51,6 +52,7 @@ namespace Crash.Helper.Memory
         internal void Refresh(Process process, GameMemoryProfile profile, string currentMap, bool loading)
         {
             if (!Pending) return;
+            if (restorePending) { Stop(); return; }
             try
             {
                 long elapsed = age.ElapsedMilliseconds;
@@ -121,7 +123,7 @@ namespace Crash.Helper.Memory
             }
             finally
             {
-                if (redirect == null) ProcessNative.VirtualFreeEx(memory.Handle, new IntPtr(cave), UIntPtr.Zero, 0x8000);
+                if (redirect == null) memory.Pages.FreeUnused(memory.Handle, cave);
             }
         }
 
@@ -164,30 +166,34 @@ namespace Crash.Helper.Memory
             return code.Finish();
         }
 
-        internal void Stop()
+        internal void Stop(bool requireSuccess = false)
         {
-            age.Reset();
-            if (memory == null) return;
+            if (memory == null) { age.Reset(); return; }
+            if (restorePending && !requireSuccess && age.ElapsedMilliseconds < nextLookup) return;
             try
             {
                 if (redirect != null && !memory.Process.HasExited) memory.WhilePaused(() =>
                 {
                     memory.Write(pending, BitConverter.GetBytes(0));
-                    if (memory.Read(site, redirect.Length).SequenceEqual(redirect))
-                        memory.WriteCode(site, original);
+                    if (MatchesCode(site, original)) return;
+                    memory.Require(site, redirect);
+                    memory.WriteCode(site, original);
                 });
             }
+            catch (Exception ex) when (ProcessNative.ExitedDuringAccess(memory.Process, ex)) { }
             catch (Exception ex)
             {
-                if (!ProcessNative.ExitedDuringAccess(memory.Process, ex)) HelperLog.Error("Restore launch Secret level getter", ex);
+                if (!restorePending) HelperLog.Error("Restore launch Secret level getter", ex);
+                restorePending = true;
+                nextLookup = age.ElapsedMilliseconds + 500;
+                if (requireSuccess) throw;
+                return;
             }
-            finally
-            {
-                // A thread may still be inside the dispatcher. Its allocation belongs to the game for the rest of this session.
-                redirect = null;
-                memory.Dispose();
-                memory = null;
-            }
+            age.Reset();
+            restorePending = false;
+            redirect = null;
+            memory.Retire();
+            memory = null;
         }
     }
 }

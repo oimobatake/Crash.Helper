@@ -164,8 +164,7 @@ namespace Crash.Helper.Controls
 
         private void StopRestart()
         {
-            restartTimer?.Dispose();
-            restartTimer = null;
+            DrainStoppedTimer(ref restartTimer);
         }
 
         private void FreezeLives()
@@ -189,7 +188,7 @@ namespace Crash.Helper.Controls
                 if (memory == null || !Enabled || !memory.ProcessHooked) return;
 
                 int target = storedLives;
-                if (target >= 0 && memory.Lives.Read() != target && target == storedLives)
+                if (target >= 0 && memory.Lives.Read() != target && target == storedLives && Enabled)
                 {
                     memory.Lives.Write(target);
                 }
@@ -198,8 +197,7 @@ namespace Crash.Helper.Controls
 
         private void StopLivesFreeze()
         {
-            livesFreezeTimer?.Dispose();
-            livesFreezeTimer = null;
+            DrainStoppedTimer(ref livesFreezeTimer);
         }
 
         private void RefreshLives(int newLives = -1)
@@ -358,8 +356,30 @@ namespace Crash.Helper.Controls
             maskStatusTimer.Stop();
             var lives = livesFreezeTimer; livesFreezeTimer = null;
             var restart = restartTimer; restartTimer = null;
-            await Task.WhenAll(DrainTimerAsync(lives), DrainTimerAsync(restart), levelLock.SetAsync(null, null), maskEvents.StopAsync());
+            await Task.WhenAll(timerDrain, DrainTimerAsync(lives), DrainTimerAsync(restart), levelLock.SetAsync(null, null), maskEvents.StopAsync());
         }
+
+        private Task timerDrain = Task.CompletedTask;
+        private void DrainStoppedTimer(ref System.Threading.Timer timer)
+        {
+            if (timer == null) return;
+            var stopped = timer;
+            timer = null;
+            stopped.Change(Timeout.Infinite, Timeout.Infinite);
+            var drain = DrainTimerAsync(stopped);
+            timerDrain = timerDrain.Status == TaskStatus.RanToCompletion ? drain : Task.WhenAll(timerDrain, drain);
+        }
+
+        internal async Task ReleaseGameAsync()
+        {
+            StopLivesFreeze();
+            StopRestart();
+            secretLevelTimer.Stop();
+            ClearPendingSecret();
+            await Task.WhenAll(timerDrain, levelLock.ShutdownAsync(), maskEvents.StopAsync());
+        }
+
+        internal void RestoreSecretLaunch() => launchSecret.Stop(true);
 
         private static Task DrainTimerAsync(System.Threading.Timer timer)
         {

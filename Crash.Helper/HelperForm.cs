@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Drawing;
+using System.Threading.Tasks;
 using Crash.Helper.Input;
 using Crash.Helper.Launcher;
 using System.Windows.Forms;
@@ -42,7 +43,10 @@ namespace Crash.Helper
         private bool levelLockCleanupComplete;
         private bool levelLockCleanupPending;
         private bool gameSessionSeen;
-        internal bool UpdateClosePending => levelLockCleanupPending || levelLockCleanupComplete;
+        private Task<bool> restoration;
+        internal bool RestoreRequired { get; private set; }
+        private bool Restoring => restoration != null && !restoration.IsCompleted;
+        internal bool UpdateClosePending => levelLockCleanupPending || levelLockCleanupComplete || Restoring;
 
         public HelperForm() : this(new CrashMemory()) { }
 
@@ -67,7 +71,7 @@ namespace Crash.Helper
             };
             launchAvailabilityTimer.Tick += (s, e) =>
             {
-                if (UpdateSuspended) return;
+                if (UpdateSuspended || UpdateClosePending) return;
                 RefreshLogContext();
                 RefreshGameSession();
                 levelSelector.RefreshLaunchAvailability();
@@ -269,7 +273,8 @@ namespace Crash.Helper
 
         public void ApplyAvailability(bool helperEnabled, bool ready)
         {
-            if (UpdateSuspended) return;
+            if (UpdateSuspended || Restoring || (helperEnabled && RestoreRequired)) return;
+            bool disabling = !helperEnabled && helperActive && !processControl.WaitingForLaunch && !UpdateClosePending;
             RefreshLogContext();
             RefreshGameSession();
             bool canConfigure = !levelLockCleanupPending && !levelLockCleanupComplete;
@@ -313,11 +318,74 @@ namespace Crash.Helper
             }
             if (ready) refreshTimer.Start();
             else refreshTimer.Stop();
+            if (disabling) _ = RetryRestoreAsync();
+        }
+
+        internal Task<bool> RetryRestoreAsync()
+        {
+            if (!Restoring) restoration = RestoreBeforeEnableAsync();
+            return restoration;
+        }
+
+        private async Task<bool> RestoreBeforeEnableAsync()
+        {
+            RestoreRequired = true;
+            processControl.SetRestoring(true);
+            settingsButton.Enabled = advancedButton.Enabled = false;
+            levelSelector.ApplyAvailability(false);
+            try
+            {
+                await RestoreGameAsync();
+                RestoreRequired = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                HelperLog.Error("Restore game on disable", ex);
+                if (!levelLockCleanupPending)
+                    MessageBox.Show(this, "Game restoration is incomplete. Enable Helper again to retry before resuming.\n" + ex.Message,
+                        "Crash Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+            finally
+            {
+                if (!levelLockCleanupPending)
+                {
+                    processControl.SetRestoring(false);
+                    settingsButton.Enabled = advancedButton.Enabled = true;
+                    levelSelector.ApplyAvailability(!RestoreRequired);
+                }
+            }
+        }
+
+        private static async Task RetryAsync(Func<Task> action)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try { await action(); return; }
+                catch (Exception) when (attempt < 2) { await Task.Delay(150 * (attempt + 1)); }
+            }
+        }
+
+        private async Task RestoreGameAsync()
+        {
+            try
+            {
+                await Task.WhenAll(
+                    RetryAsync(() => { levelRestart.Dispose(); return Task.CompletedTask; }),
+                    RetryAsync(() => { dataControl.RestoreSecretLaunch(); return Task.CompletedTask; }),
+                    RetryAsync(dataControl.ReleaseGameAsync),
+                    RetryAsync(practiceControl.ReleaseGameAsync),
+                    RetryAsync(positionControl.ReleaseGameAsync),
+                    RetryAsync(cameraControl.ReleaseGameAsync),
+                    RetryAsync(enabledDisplay.StopAsync));
+            }
+            finally { await RetiredMemory.CollectAsync(); }
         }
 
         private void LaunchGame(string map)
         {
-            if (UpdateSuspended || launchingGame || memory.IsProcessRunning) { levelSelector.RefreshLaunchAvailability(); return; }
+            if (UpdateSuspended || UpdateClosePending || RestoreRequired || launchingGame || memory.IsProcessRunning) { levelSelector.RefreshLaunchAvailability(); return; }
             var version = settings.LaunchGameVersion;
             launchingGame = true;
             levelSelector.RefreshLaunchAvailability();
@@ -399,16 +467,19 @@ namespace Crash.Helper
                 e.Cancel = true;
                 if (levelLockCleanupPending) return;
                 levelLockCleanupPending = true;
-                dataControl.CancelPendingSecret();
-                ApplyAvailability(false, false);
                 try
                 {
-                    levelRestart.Dispose();
+                    if (Restoring) await restoration;
+                    processControl.SetRestoring(true);
+                    dataControl.CancelPendingSecret();
+                    ApplyAvailability(false, false);
+                    await RestoreGameAsync();
                     await System.Threading.Tasks.Task.WhenAll(practiceControl.ShutdownAsync(), cameraControl.ShutdownAsync(), positionControl.ShutdownAsync(), dataControl.ShutdownLevelLockAsync(), dataControl.ShutdownMasksAsync(), enabledDisplay.StopAsync());
                     levelLockCleanupComplete = true;
                 }
                 catch (Exception ex)
                 {
+                    RestoreRequired = true;
                     HelperLog.Error("Restore game hooks on close", ex);
                     MessageBox.Show(this, "Could not restore game hooks.\n" + ex.Message,
                         "Crash Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);

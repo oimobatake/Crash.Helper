@@ -144,6 +144,7 @@
     </Compile>
     <Compile Include="Memory\LevelLock\LevelLockCode.cs" />
     <Compile Include="Memory\ProcessNative.cs" />
+    <Compile Include="Memory\RetiredMemory.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayProfile.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayPatch.cs" />
     <Compile Include="Memory\EnabledDisplay\EnabledDisplayCode.cs" />

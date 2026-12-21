@@ -647,6 +647,8 @@ namespace Crash.Helper.Controls
             service.AddMouseMovement(-x * (double)mouseXSensitivity * (invertMouseX ? -1 : 1), y * (double)mouseYSensitivity * (invertMouseY ? -1 : 1));
         }
 
+        internal Task ReleaseGameAsync() => service.ConfigureAsync(null, null, false, false, release: true);
+
         internal async Task ShutdownAsync()
         {
             closing = true;

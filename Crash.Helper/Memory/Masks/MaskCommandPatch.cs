@@ -46,6 +46,7 @@ namespace Crash.Helper.Memory.Masks
                     if (cave != 0) break;
                 }
             if (cave == 0) throw new InvalidOperationException("Could not allocate the mask dispatcher.");
+            memory.Pages.Track(cave);
             data = cave + 4096;
             redirect = RuntimeCode.Jump(hook, cave);
             redirect[0] = 0xE8;
@@ -61,8 +62,9 @@ namespace Crash.Helper.Memory.Masks
             ProcessNative.WhilePaused(memory.Handle, memory.Process, () =>
             {
                 memory.Require(hook, original);
-                try { WriteCode(hook, redirect); installed = true; }
-                catch { WriteCode(hook, original); throw; }
+                installed = true;
+                try { WriteCode(hook, redirect); }
+                catch { WriteCode(hook, original); installed = false; throw; }
             });
         }
 
@@ -180,7 +182,15 @@ namespace Crash.Helper.Memory.Masks
         internal void RestoreWhenIdle()
         {
             if (!installed || Pending || memory.Process.HasExited) return;
-            ProcessNative.WhilePaused(memory.Handle, memory.Process, () => { memory.Require(hook, redirect); WriteCode(hook, original); installed = false; });
+            ProcessNative.WhilePaused(memory.Handle, memory.Process, () =>
+            {
+                if (!memory.Read(hook, original.Length).SequenceEqual(original))
+                {
+                    memory.Require(hook, redirect);
+                    WriteCode(hook, original);
+                }
+                installed = false;
+            });
             // Reuse the block on the next event. An in-flight epilogue can still use its code.
         }
         public void Dispose() => Deactivate();

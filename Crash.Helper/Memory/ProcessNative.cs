@@ -56,11 +56,21 @@ namespace Crash.Helper.Memory
                 Check(WriteProcessMemory(handle, location, bytes, size, out UIntPtr written) &&
                     written.ToUInt64() == (ulong)bytes.Length, "Write " + target + " instructions");
                 Check(FlushInstructionCache(handle, location, size), "Flush " + target + " instructions");
+                Verify(handle, address, bytes, target);
             }
             finally
             {
                 Check(VirtualProtectEx(handle, location, size, previous, out _), "Restore " + target + " protection");
             }
+        }
+
+        internal static void Verify(IntPtr handle, long address, byte[] expected, string target)
+        {
+            var actual = new byte[expected.Length];
+            Check(ReadProcessMemory(handle, new IntPtr(address), actual, (UIntPtr)actual.Length, out var read)
+                && read.ToUInt64() == (ulong)actual.Length, "Verify " + target);
+            if (!System.Linq.Enumerable.SequenceEqual(actual, expected))
+                throw new InvalidOperationException("Failed to verify " + target + ".");
         }
 
         private static readonly object PauseGate = new object();
@@ -98,9 +108,11 @@ namespace Crash.Helper.Memory
             });
         }
 
-        internal static void RelocateThreads(Process process, Func<long, long> relocate)
+        internal static void RelocateThreads(Process process, Func<long, long> relocate, Action<long> inspectStack = null)
         {
             process.Refresh();
+            if (inspectStack != null && process.Threads.Count == 0)
+                throw new InvalidOperationException("No game threads available for verification.");
             foreach (ProcessThread thread in process.Threads)
             {
                 IntPtr handle = OpenThread(0x18, false, (uint)thread.Id);
@@ -114,6 +126,7 @@ namespace Crash.Helper.Memory
                     Check(GetThreadContext(handle, context), "Read game thread context");
                     long rip = Marshal.ReadInt64(context, 248);
                     long replacement = relocate(rip);
+                    inspectStack?.Invoke(Marshal.ReadInt64(context, 152)); // AMD64 RSP
                     if (replacement != rip)
                     {
                         Marshal.WriteInt64(context, 248, replacement);

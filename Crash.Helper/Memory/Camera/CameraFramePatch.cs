@@ -90,8 +90,9 @@ namespace Crash.Helper.Memory.Camera
                     if (rip > hook && rip < hook + frame.Original.Length) throw new InvalidOperationException("Unexpected camera commit instruction boundary.");
                     return rip;
                 });
-                try { memory.WriteCode(hook, jump); installed = true; }
-                catch { memory.WriteCode(hook, frame.Original); throw; }
+                installed = true;
+                try { memory.WriteCode(hook, jump); }
+                catch { memory.WriteCode(hook, frame.Original); installed = false; throw; }
             });
             Publish(false);
         }
@@ -436,12 +437,14 @@ namespace Crash.Helper.Memory.Camera
             if (!installed || memory.Process.HasExited) { installed = false; return; }
             memory.WhilePaused(() =>
             {
-                memory.Write(header, new byte[8]); memory.Require(hook, jump);
+                memory.Write(header, new byte[8]);
+                if (memory.Read(hook, frame.Original.Length).SequenceEqual(frame.Original)) { installed = false; return; }
+                memory.Require(hook, jump);
                 ProcessNative.RelocateThreads(memory.Process, rip => rip >= hook + 5 && rip < hook + frame.Original.Length ? hook + frame.Original.Length : rip);
                 memory.WriteCode(hook, frame.Original); installed = false;
             });
             epoch++;
         }
-        public void Dispose() { Disable(); memory.Dispose(); }
+        public void Dispose() { Disable(); memory.Retire(); }
     }
 }

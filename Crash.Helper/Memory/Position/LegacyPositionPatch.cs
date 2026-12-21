@@ -48,6 +48,7 @@ namespace Crash.Helper.Memory.Position
                     if (enabled) applied = true;
                     UIntPtr written;
                     ProcessNative.Check(ProcessNative.WriteProcessMemory(handle, address, enabled ? Disabled : Original, (UIntPtr)3, out written) && written.ToUInt64() == 3, "Write player position instructions");
+                    ProcessNative.Verify(handle, address.ToInt64(), enabled ? Disabled : Original, "restored instructions");
                     ProcessNative.Check(ProcessNative.FlushInstructionCache(handle, address, (UIntPtr)3), "Flush player position instructions");
                     applied = enabled;
                 }

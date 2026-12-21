@@ -16,7 +16,7 @@ namespace Crash.Helper.Memory.Respawn
         private static readonly long ShortDurationBits = BitConverter.ToUInt32(ShortDuration, 0);
         private RuntimeMemory memory;
         private DeathAnimationVariable duration, bonusRound;
-        private DeathSequenceTimings specialAnimations, giantBearTimings;
+        private DeathSequenceTimings specialAnimations, giantBearTimings, incompleteTimings;
         private BonusFailureTiming bonusFailureTiming;
         private BonusCountPatch bonusCountPatch;
         private CheckpointFadePatch checkpointFadePatch;
@@ -28,7 +28,7 @@ namespace Crash.Helper.Memory.Respawn
         private int generation;
         private volatile bool disposed;
 
-        internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled)
+        internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled, bool release = false)
         {
             int version = Interlocked.Increment(ref generation);
             return Task.Run(async () =>
@@ -48,7 +48,11 @@ namespace Crash.Helper.Memory.Respawn
                     }
                     try
                     {
-                        try { RestoreDuration(); }
+                        try
+                        {
+                            try { RestoreDuration(); }
+                            finally { RestoreIncompleteTimings(); }
+                        }
                         finally
                         {
                             try { RestoreTimings(specialAnimations); }
@@ -67,23 +71,23 @@ namespace Crash.Helper.Memory.Respawn
                     duration = null;
                     original = null;
                     specialAnimations = null;
-                    giantBearTimings = null;
+                    giantBearTimings = incompleteTimings = null;
                     bonusFailureTiming = null;
                     bonusFailureTimingApplied = false;
                     nextSpecialLookup = nextBonusFailureLookup = nextGiantBearLookup = 0;
                     bonusRound = null;
-                    if (memory != null && (disposed || memory.Process.HasExited ||
+                    if (memory != null && (disposed || release || memory.Process.HasExited ||
                         (process != null && (memory.Process.Id != process.Id || memory.Profile != profile))))
                     {
                         bonusCountPatch = null;
                         checkpointFadePatch = null;
-                        memory.Dispose();
+                        memory.Retire();
                         memory = null;
                     }
                     if (!enabled || process.HasExited) return;
                     if (memory == null) memory = new RuntimeMemory(process, profile);
                     if (checkpointFadePatch == null) checkpointFadePatch = new CheckpointFadePatch(memory);
-                    else checkpointFadePatch.Install();
+                    checkpointFadePatch.Install();
                     cancellation = new CancellationTokenSource(); var token = cancellation.Token;
                     worker = Task.Run(async () =>
                     {
@@ -94,6 +98,7 @@ namespace Crash.Helper.Memory.Respawn
                             {
                                 if (memory.Process.HasExited) break;
                                 checkpointFadePatch.ClearInterruptedFade();
+                                RestoreIncompleteTimings();
                                 UpdateDuration();
                                 UpdateSpecialAnimations();
                                 memory.ShortenDeathPlayback(specialAnimations);
@@ -125,7 +130,7 @@ namespace Crash.Helper.Memory.Respawn
             {
                 var next = memory.FindDeathAnimationDuration();
                 if (next == null) return;
-                if (!SameDuration(next)) original = null;
+                if (!SameDuration(next) && original != null) RestoreDuration();
                 duration = next;
             }
             if (memory.Number(duration.Address, 4) == ShortDurationBits) return;
@@ -142,30 +147,42 @@ namespace Crash.Helper.Memory.Respawn
 
         private void RestoreDuration()
         {
-            if (original != null)
+            if (original != null && !memory.Process.HasExited)
             {
-                try
+                if (!memory.Matches(duration.Guards))
                 {
-                    if (!memory.Process.HasExited)
-                    {
-                        if (!memory.Matches(duration.Guards))
-                        {
-                            var current = memory.FindDeathAnimationDuration();
-                            if (!SameDuration(current)) return;
-                            duration = current;
-                        }
-                        memory.WhilePaused(() =>
-                        {
-                            if (!memory.Matches(duration.Guards)) return;
-                            if (memory.Number(duration.Address, 4) == ShortDurationBits)
-                                memory.Write(duration.Address, original);
-                        });
-                    }
+                    var current = memory.FindDeathAnimationDuration();
+                    if (SameDuration(current)) duration = current;
+                    else if (StillOverridden(duration.Address, ShortDuration))
+                        throw new InvalidOperationException("Cannot verify the death animation owner yet.");
+                    else { duration = null; original = null; return; }
                 }
-                catch (Win32Exception) when (memory.Process.HasExited) { }
+                memory.WhilePaused(() =>
+                {
+                    if (!memory.Matches(duration.Guards))
+                        throw new InvalidOperationException("The death animation owner changed during restoration.");
+                    RestoreValue(duration.Address, ShortDuration, original);
+                });
             }
             duration = null;
             original = null;
+        }
+
+        private bool StillOverridden(long address, byte[] shortened)
+        {
+            // An unloaded object has no setting to restore. A failed read of a live
+            // allocation is different: keep its original value for the next attempt.
+            if (ProcessNative.VirtualQueryEx(memory.Handle, new IntPtr(address), out var region,
+                (UIntPtr)System.Runtime.InteropServices.Marshal.SizeOf(typeof(ProcessNative.Region))) != UIntPtr.Zero
+                && region.State != 0x1000) return false;
+            return memory.Number(address, 4) == BitConverter.ToUInt32(shortened, 0);
+        }
+
+        private void RestoreValue(long address, byte[] shortened, byte[] previous)
+        {
+            if (memory.Number(address, 4) != BitConverter.ToUInt32(shortened, 0)) return;
+            memory.Write(address, previous);
+            ProcessNative.Verify(memory.Handle, address, previous, "death animation timing");
         }
 
         private bool SameDuration(DeathAnimationVariable other) => other != null && duration != null &&
@@ -254,6 +271,9 @@ namespace Crash.Helper.Memory.Respawn
         {
             var changed = new DeathSequenceTiming[binding.Timings.Count];
             int written = 0;
+            var pending = new DeathSequenceTimings();
+            pending.SettingGuards.AddRange(binding.SettingGuards);
+            pending.Timings.Capacity = changed.Length;
             memory.WhilePaused(() =>
             {
                 if (!memory.Matches(binding.OwnerGuards) || !memory.Matches(binding.SettingGuards)) return;
@@ -262,21 +282,26 @@ namespace Crash.Helper.Memory.Respawn
                 foreach (var clip in binding.Timings)
                     if (memory.Number(clip.Address, 4) == BitConverter.ToUInt32(clip.Original, 0))
                         changed[count++] = clip;
-                try
+                // Record ownership before each write, including a write that may fail partway.
+                incompleteTimings = pending;
+                for (; written < count; written++)
                 {
-                    for (; written < count; written++)
-                        memory.Write(changed[written].Address, changed[written].Shortened);
-                }
-                catch
-                {
-                    for (int i = written - 1; i >= 0; i--)
-                        memory.Write(changed[i].Address, changed[i].Original);
-                    throw;
+                    var clip = changed[written];
+                    pending.Timings.Add(clip);
+                    memory.Write(clip.Address, clip.Shortened);
                 }
             });
             binding.Timings.Clear();
-            for (int i = 0; i < written; i++) binding.Timings.Add(changed[i]);
+            binding.Timings.AddRange(pending.Timings);
+            incompleteTimings = null;
             return written != 0;
+        }
+
+        private void RestoreIncompleteTimings()
+        {
+            if (incompleteTimings == null) return;
+            RestoreTimings(incompleteTimings);
+            incompleteTimings = null;
         }
 
         private void RestoreTimings(DeathSequenceTimings binding)
@@ -286,10 +311,18 @@ namespace Crash.Helper.Memory.Respawn
             {
                 memory.WhilePaused(() =>
                 {
-                    if (!memory.Matches(binding.SettingGuards)) return;
-                    foreach (var clip in binding.Timings)
-                        if (memory.Number(clip.Address, 4) == BitConverter.ToUInt32(clip.Shortened, 0))
-                            memory.Write(clip.Address, clip.Original);
+                    if (!memory.Matches(binding.SettingGuards))
+                    {
+                        if (binding.Timings.Any(clip => StillOverridden(clip.Address, clip.Shortened)))
+                            throw new InvalidOperationException("Cannot verify the death timing owner yet.");
+                        return;
+                    }
+                    for (int i = binding.Timings.Count - 1; i >= 0; --i)
+                    {
+                        var clip = binding.Timings[i];
+                        RestoreValue(clip.Address, clip.Shortened, clip.Original);
+                        binding.Timings.RemoveAt(i);
+                    }
                 });
             }
             catch (Win32Exception) when (memory.Process.HasExited) { }

@@ -335,6 +335,9 @@ namespace Crash.Helper.Controls
             PublishMotion();
         }
 
+        internal Task ReleaseGameAsync() => Task.WhenAll(Task.Run(motion.ReleaseInactive),
+            patchService.ConfigureAsync(null, 0, false));
+
         internal async Task ShutdownAsync()
         {
             closing = true; inputEnabled = false;

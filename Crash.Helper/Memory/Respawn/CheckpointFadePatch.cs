@@ -167,7 +167,6 @@ namespace Crash.Helper.Memory.Respawn
             EmitDeathPositionProtection(code, scene);
             memory.Write(cave, code.Finish());
             memory.Protect(cave);
-            Install();
         }
 
         internal void Install()
@@ -179,16 +178,17 @@ namespace Crash.Helper.Memory.Respawn
                 memory.Write(state, BitConverter.GetBytes(1));
                 long drawSite = memory.Base + profile.Sites[2];
                 ProcessNative.RelocateThreads(memory.Process, rip => rip == drawSite + 3 ? drawOriginal + 3 : rip);
+                installed = true;
                 try
                 {
                     for (int i = profile.Sites.Length - 1; i >= 0; i--)
                         memory.WriteCode(memory.Base + profile.Sites[i], replacement[i]);
-                    installed = true;
                 }
                 catch
                 {
                     memory.Write(state, new byte[DeathPositionOffset + DeathPositionBytes]);
                     RestoreSites(validate: false);
+                    installed = false;
                     throw;
                 }
             });

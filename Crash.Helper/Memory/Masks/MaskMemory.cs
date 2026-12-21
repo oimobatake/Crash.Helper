@@ -411,6 +411,7 @@ namespace Crash.Helper.Memory.Masks
                 new MaskGuard(streaming + restart.StreamingOut[1], 0, 1) };
         }
 
-        public void Dispose() { ProcessNative.CloseHandle(Handle); Process.Dispose(); }
+        internal readonly RetiredMemory Pages = new RetiredMemory();
+        public void Dispose() => Pages.Retire(Process, Handle);
     }
 }

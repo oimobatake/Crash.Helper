@@ -66,9 +66,9 @@ namespace Crash.Helper.Memory
                 if (!installed)
                 {
                     memory.Require(hook, updateEntry);
-                    try { memory.WriteCode(hook, jump); }
-                    catch { memory.WriteCode(hook, updateEntry); throw; }
                     installed = true;
+                    try { memory.WriteCode(hook, jump); }
+                    catch { memory.WriteCode(hook, updateEntry); installed = false; throw; }
                 }
                 memory.Require(hook, jump);
                 memory.Write(data + SecretValueOffset, BitConverter.GetBytes(secretLevel ?? -1));
@@ -99,7 +99,7 @@ namespace Crash.Helper.Memory
                 data = mailbox;
                 memory = runtime;
             }
-            catch { runtime.Dispose(); throw; }
+            catch { runtime.Retire(); throw; }
         }
 
         internal void Refresh()
@@ -116,7 +116,9 @@ namespace Crash.Helper.Memory
             {
                 memory.WhilePaused(() =>
                 {
-                    memory.Write(data, BitConverter.GetBytes(0));
+                    if (memory.Number(data, 4) != ExecutingCommand)
+                        memory.Write(data, BitConverter.GetBytes(0));
+                    if (System.Linq.Enumerable.SequenceEqual(memory.Read(hook, updateEntry.Length), updateEntry)) return;
                     memory.Require(hook, jump);
                     memory.WriteCode(hook, updateEntry);
                 });
@@ -183,7 +185,9 @@ namespace Crash.Helper.Memory
         public void Dispose()
         {
             Stop();
-            memory?.Dispose();
+            if (memory != null && !memory.Process.HasExited && memory.Number(data, 4) == ExecutingCommand)
+                throw new InvalidOperationException("Waiting for a level restart to finish.");
+            memory?.Retire();
             memory = null;
         }
     }

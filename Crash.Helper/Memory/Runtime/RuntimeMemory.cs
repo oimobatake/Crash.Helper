@@ -62,6 +62,9 @@ namespace Crash.Helper.Memory.Runtime
         internal void WhilePaused(Action action) => ProcessNative.WhilePaused(Handle, Process, action);
         internal void WriteCode(long address, byte[] bytes)
             => ProcessNative.WriteCode(Handle, address, bytes, "transform");
+        internal readonly RetiredMemory Pages = new RetiredMemory();
+        internal void Retire() => Pages.Retire(Process, Handle);
+
         internal long Allocate(long anchor, int size = 8192)
         {
             anchor &= ~65535L;
@@ -69,7 +72,7 @@ namespace Crash.Helper.Memory.Runtime
                 foreach (long hint in new[] { anchor + distance, anchor - distance })
                 {
                     long result = ProcessNative.VirtualAllocEx(Handle, new IntPtr(hint), (UIntPtr)size, 0x3000, 4).ToInt64();
-                    if (result != 0) return result;
+                    if (result != 0) return Pages.Track(result);
                 }
             throw new InvalidOperationException("Could not allocate the engine transform dispatcher.");
         }

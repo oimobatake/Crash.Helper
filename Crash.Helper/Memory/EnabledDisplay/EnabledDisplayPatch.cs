@@ -44,7 +44,9 @@ namespace Crash.Helper.Memory
             original = MakeCall(site, memory.Base + profile.OriginalCall);
         }
 
-        internal static EnabledDisplayPatch TryInstall(Process process, GameMemoryProfile profile, EnabledDisplayPosition position)
+        internal bool RemovalPending { get; private set; }
+        internal static EnabledDisplayPatch TryInstall(Process process, GameMemoryProfile profile, EnabledDisplayPosition position,
+            Action<EnabledDisplayPatch> keepForRemoval)
         {
             var patch = new EnabledDisplayPatch(new RuntimeMemory(process, profile));
             try
@@ -53,10 +55,15 @@ namespace Crash.Helper.Memory
             }
             catch
             {
-                patch.ReleaseUnused();
+                if (patch.redirect == null) patch.memory.Retire();
+                else
+                {
+                    patch.RemovalPending = true;
+                    keepForRemoval(patch);
+                }
                 throw;
             }
-            patch.memory.Dispose();
+            patch.memory.Retire();
             return null;
         }
 
@@ -333,6 +340,7 @@ namespace Crash.Helper.Memory
 
         internal async Task StopAsync()
         {
+            RemovalPending = true;
             try
             {
                 if (!Process.HasExited)
@@ -355,7 +363,7 @@ namespace Crash.Helper.Memory
                 }
             }
             catch (Exception ex) when (ProcessNative.ExitedDuringAccess(Process, ex)) { }
-            memory.Dispose();
+            memory.Retire();
         }
 
         private bool TryRestore(bool hidePending)
@@ -377,43 +385,14 @@ namespace Crash.Helper.Memory
                     ProcessNative.WriteCode(memory.Handle, site, original, "enabled display");
                 else
                     memory.Require(site, original);
-                FreeInactiveRelay();
                 restored = true;
             });
             return restored;
         }
 
-        private void FreeInactiveRelay()
-        {
-            // A call just entering or leaving the relay can be outside the busy counter.
-            if (memory.Number(Data + EnabledDisplayCode.Busy, 4) != 0) return;
-            bool inRelay = false;
-            try
-            {
-                ProcessNative.RelocateThreads(Process, ip =>
-                {
-                    inRelay |= ip >= relay && ip < Data;
-                    return ip;
-                });
-            }
-            catch (Win32Exception) { return; }
-            if (!inRelay) FreeRelay();
-        }
-
-        private void ReleaseUnused()
-        {
-            if (redirect != null)
-            {
-                try { StopAsync().GetAwaiter().GetResult(); return; }
-                catch (Exception ex) { HelperLog.Error("Restore enabled display after installation failure", ex); }
-            }
-            else if (relay != 0 && !Process.HasExited) FreeRelay();
-            memory.Dispose();
-        }
-
         private void FreeRelay()
         {
-            ProcessNative.VirtualFreeEx(memory.Handle, new IntPtr(relay), UIntPtr.Zero, 0x8000);
+            memory.Pages.FreeUnused(memory.Handle, relay);
         }
 
         private static byte[] MakeCall(long site, long target)

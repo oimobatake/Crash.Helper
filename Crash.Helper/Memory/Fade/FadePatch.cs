@@ -49,6 +49,7 @@ namespace Crash.Helper.Memory.Fade
                     if (enabled) applied = true;
                     UIntPtr written;
                     ProcessNative.Check(ProcessNative.WriteProcessMemory(handle, address, enabled ? Disabled : Original, (UIntPtr)4, out written) && written.ToUInt64() == 4, "Write fade instructions");
+                    ProcessNative.Verify(handle, address.ToInt64(), enabled ? Disabled : Original, "restored instructions");
                     ProcessNative.Check(ProcessNative.FlushInstructionCache(handle, address, (UIntPtr)4), "Flush fade instructions");
                     applied = enabled;
                 }

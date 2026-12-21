@@ -69,8 +69,9 @@ namespace Crash.Helper.Memory.Respawn
                 memory.Require(hook, installed ? jump : original);
                 memory.Write(data, bytes);
                 if (installed) return;
-                try { memory.WriteCode(hook, jump); installed = true; }
-                catch { memory.WriteCode(hook, original); throw; }
+                installed = true;
+                try { memory.WriteCode(hook, jump); }
+                catch { memory.WriteCode(hook, original); installed = false; throw; }
             });
         }
 
@@ -79,6 +80,8 @@ namespace Crash.Helper.Memory.Respawn
             if (!installed || memory.Process.HasExited) return;
             memory.WhilePaused(() =>
             {
+                if (System.Linq.Enumerable.SequenceEqual(memory.Read(hook, original.Length), original))
+                { installed = false; return; }
                 memory.Require(hook, jump);
                 memory.Write(data, new byte[8]);
                 memory.WriteCode(hook, original);

@@ -39,8 +39,9 @@ namespace Crash.Helper.Memory.Position
             memory.WhilePaused(() =>
             {
                 memory.Require(hook, Original);
-                try { memory.WriteCode(hook, jump); installed = true; }
-                catch { memory.WriteCode(hook, Original); throw; }
+                installed = true;
+                try { memory.WriteCode(hook, jump); }
+                catch { memory.WriteCode(hook, Original); installed = false; throw; }
             });
         }
         internal static byte[] Build(long cave, long data, long module, int thread, GameMemoryProfile profile)
@@ -130,8 +131,20 @@ namespace Crash.Helper.Memory.Position
         internal void RestoreWhenIdle()
         {
             if (!installed || pending || memory.Process.HasExited) return;
-            memory.WhilePaused(() => { memory.Require(hook, jump); memory.WriteCode(hook, Original); installed = false; });
-            // Reuse the code for later commands. An in-flight epilogue can still execute here.
+            Uninstall();
+        }
+
+        private void Uninstall()
+        {
+            memory.WhilePaused(() =>
+            {
+                if (!memory.Read(hook, Original.Length).SequenceEqual(Original))
+                {
+                    memory.Require(hook, jump);
+                    memory.WriteCode(hook, Original);
+                }
+                installed = false;
+            });
         }
         public void Dispose() => Deactivate();
 
@@ -142,8 +155,7 @@ namespace Crash.Helper.Memory.Position
             lastBinding = submitted = null;
             lastPosition = null;
             // A claimed command already owns its immutable packet and can finish through the original getter.
-            if (installed)
-                memory.WhilePaused(() => { memory.Require(hook, jump); memory.WriteCode(hook, Original); installed = false; });
+            if (installed) Uninstall();
         }
     }
 }

@@ -114,6 +114,9 @@ namespace Crash.Helper.Controls
             }
         }
 
+        internal Task ReleaseGameAsync() => Task.WhenAll(service.ConfigureAsync(null, null, false),
+            instantRespawnService.ConfigureAsync(null, null, false, release: true));
+
         internal Task ShutdownAsync()
         {
             closing = true;

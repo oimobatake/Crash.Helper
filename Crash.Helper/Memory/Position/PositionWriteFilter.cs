@@ -59,8 +59,9 @@ namespace Crash.Helper.Memory.Position
                     return rip;
                 });
                 int count = 0;
-                try { for (; count < Hooks.Length; count++) memory.WriteCode(memory.Base + Hooks[count], jumps[count]); installed = true; }
-                catch { for (int i = 0; i <= count && i < Hooks.Length; i++) memory.WriteCode(memory.Base + Hooks[i], original[i]); throw; }
+                installed = true;
+                try { for (; count < Hooks.Length; count++) memory.WriteCode(memory.Base + Hooks[count], jumps[count]); }
+                catch { for (int i = 0; i <= count && i < Hooks.Length; i++) memory.WriteCode(memory.Base + Hooks[i], original[i]); installed = false; throw; }
             });
         }
 
@@ -187,15 +188,22 @@ namespace Crash.Helper.Memory.Position
             Clear();
             memory.WhilePaused(() =>
             {
-                for (int i = 0; i < Hooks.Length; i++) memory.Require(memory.Base + Hooks[i], jumps[i]);
+                var restore = new bool[Hooks.Length];
+                for (int i = 0; i < Hooks.Length; i++)
+                {
+                    long address = memory.Base + Hooks[i];
+                    if (System.Linq.Enumerable.SequenceEqual(memory.Read(address, original[i].Length), original[i])) continue;
+                    memory.Require(address, jumps[i]);
+                    restore[i] = true;
+                }
                 ProcessNative.RelocateThreads(memory.Process, rip =>
                 {
                     for (int i = 0; i < Hooks.Length; i++)
-                        if (rip > memory.Base + Hooks[i] && rip < memory.Base + Hooks[i] + original[i].Length)
+                        if (restore[i] && rip > memory.Base + Hooks[i] && rip < memory.Base + Hooks[i] + original[i].Length)
                             return memory.Base + Hooks[i] + original[i].Length;
                     return rip;
                 });
-                for (int i = 0; i < Hooks.Length; i++) memory.WriteCode(memory.Base + Hooks[i], original[i]);
+                for (int i = 0; i < Hooks.Length; i++) if (restore[i]) memory.WriteCode(memory.Base + Hooks[i], original[i]);
                 installed = false;
             });
         }

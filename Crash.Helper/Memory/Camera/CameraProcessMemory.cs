@@ -40,10 +40,11 @@ namespace Crash.Helper.Memory.Camera
             ProcessNative.Check(ProcessNative.FlushInstructionCache(handle, new IntPtr(address), (UIntPtr)4096), "Flush camera trampoline");
         }
 
+        private readonly RetiredMemory pages = new RetiredMemory();
+
         public void Dispose()
         {
-            ProcessNative.CloseHandle(handle);
-            Process.Dispose();
+            pages.Retire(Process, handle);
         }
         internal byte[] Read(long address, int size)
         {
@@ -186,7 +187,7 @@ namespace Crash.Helper.Memory.Camera
             {
                 cancellation.ThrowIfCancellationRequested();
                 IntPtr allocated = ProcessNative.VirtualAllocEx(handle, new IntPtr(address), (UIntPtr)8192, 0x3000, 0x04);
-                if (allocated != IntPtr.Zero) return allocated.ToInt64();
+                if (allocated != IntPtr.Zero) return pages.Track(allocated.ToInt64());
             }
             throw new InvalidOperationException("Could not allocate a trampoline near the camera hook.");
         }

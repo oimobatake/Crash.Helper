@@ -61,6 +61,13 @@ namespace Crash.Helper.Controls
             InitializeComponent();
         }
 
+        internal void SetRestoring(bool restoring)
+        {
+            helperCheckbox.Enabled = !restoring;
+            if (restoring) processLabel.Text = "Restoring game...";
+            else if (!helperCheckbox.Checked) processLabel.Text = "Helper is disabled.";
+        }
+
         public bool HelperEnabled => helperCheckbox.Checked;
         internal bool WaitingForLaunch => reenableHelperAfterLaunch;
 
@@ -102,8 +109,16 @@ namespace Crash.Helper.Controls
 			Rescan(true);
 		}
 
-		private void helperCheckbox_CheckedChanged(object sender, EventArgs e)
-		{
+		private async void helperCheckbox_CheckedChanged(object sender, EventArgs e)
+        {
+            if (helperCheckbox.Checked && parent.RestoreRequired)
+            {
+                if (!await parent.RetryRestoreAsync() || parent.UpdateClosePending)
+                {
+                    if (!IsDisposed) helperCheckbox.Checked = false;
+                    return;
+                }
+            }
 			if (helperCheckbox.Checked)
 			{
 				StopLaunchConfirm();

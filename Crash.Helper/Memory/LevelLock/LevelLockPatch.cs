@@ -133,16 +133,18 @@ namespace Crash.Helper.Memory.LevelLock
             {
                 cancellation.ThrowIfCancellationRequested();
                 IntPtr allocated = ProcessNative.VirtualAllocEx(handle, new IntPtr(address), (UIntPtr)4096, 0x3000, 0x04);
-                if (allocated != IntPtr.Zero) return allocated.ToInt64();
+                if (allocated != IntPtr.Zero) return pages.Track(allocated.ToInt64());
             }
             throw new InvalidOperationException("Could not allocate a trampoline near the level hook.");
         }
+
+        private readonly RetiredMemory pages = new RetiredMemory();
 
         private long AllocateData()
         {
             IntPtr allocation = ProcessNative.VirtualAllocEx(handle, IntPtr.Zero, (UIntPtr)4096, 0x3000, 0x04);
             ProcessNative.Check(allocation != IntPtr.Zero, "Allocate level name storage");
-            dataPage = allocation.ToInt64();
+            dataPage = pages.Track(allocation.ToInt64());
             dataOffset = 0;
             return dataPage;
         }
@@ -224,10 +226,7 @@ namespace Crash.Helper.Memory.LevelLock
         public void Dispose()
         {
             Disable();
-            ProcessNative.CloseHandle(handle);
-            process.Dispose();
-            // Keep published code/data until the game exits: a paused thread may still be inside it.
-            // Normal off/on cycles reuse this trampoline; Windows frees its pages with the game.
+            pages.Retire(process, handle);
         }
     }
 }

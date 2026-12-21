@@ -54,11 +54,11 @@ namespace Crash.Helper.Memory
             {
                 try
                 {
-                    if (check && patch != null && (patch.Process.HasExited || patch.Process.Id != process.Id || patch.NeedsReplacement))
+                    if (patch != null && (patch.RemovalPending || (check && (patch.Process.HasExited || patch.Process.Id != process.Id || patch.NeedsReplacement))))
                         await RemoveAsync().ConfigureAwait(false);
                     if (!process.HasExited)
                     {
-                        if (patch == null && check) patch = EnabledDisplayPatch.TryInstall(process, profile, position);
+                        if (patch == null && check) patch = EnabledDisplayPatch.TryInstall(process, profile, position, failed => patch = failed);
                         patch?.SetPosition(position);
                         patch?.SetHud(timer, timerPosition, singleSplit, splitOnly, segmentTime, clearTime, changeMessages, changePosition);
                     }

@@ -198,17 +198,17 @@ namespace Crash.Helper.Memory.Masks
                 while (true)
                 {
                     Process game;
-                    int generation, target; bool frozen, form, quit, explicitTarget, loading;
+                    int generation, target; bool frozen, form, quit, explicitTarget, loading, release;
                     lock (gate)
                     {
-                        game = targetProcess; generation = revision; target = storedMasks; frozen = freeze;
+                        release = stopping != null; game = targetProcess; generation = revision; target = storedMasks; frozen = freeze;
                         form = formOnHit; quit = disposed; explicitTarget = manualTarget; loading = levelLoading;
                     }
                     try
                     {
                         if (game == null || quit || game.HasExited)
                         {
-                            Close(ref patch, ref memory, retain: !quit && game == null); CompleteStop(); Publish(MaskSnapshot.Unavailable);
+                            Close(ref patch, ref memory, retain: !release && !quit && game == null); if (release || quit) CompleteStop(); Publish(MaskSnapshot.Unavailable);
                             previousScene = null; appearanceScene = null; pendingInput = null; policy.Reset(); lastError = null;
                             if (quit) break;
                             wake.WaitOne(); continue;
