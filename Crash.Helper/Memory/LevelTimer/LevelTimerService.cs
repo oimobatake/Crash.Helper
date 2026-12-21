@@ -60,6 +60,8 @@ namespace Crash.Helper.Memory
             private int requestedSplits;
             private LevelTimerSplitTriggers splits;
             private bool deathReset, waitingForRespawn, sawCrashOneBonus;
+            private DeathSequenceTimings ride;
+            private long readyActor;
             internal readonly int Id;
             internal LevelTimerDisplay Display;
 
@@ -106,7 +108,10 @@ namespace Crash.Helper.Memory
                 var state = memory.ReadLevelTimerStage();
                 if (state.Loading || state.Streaming || state.Instance == 0 || run == null ||
                     state.Instance != lastInstance || !SameMap(run.Map, state.Map))
+                {
                     memory.ResetCheckpointCache();
+                    ResetRide();
+                }
                 long now = Stopwatch.GetTimestamp();
                 UpdateSplitTriggers();
 
@@ -194,10 +199,32 @@ namespace Crash.Helper.Memory
                 return count != 0;
             }
 
+            private void ResetRide()
+            {
+                ride = null;
+                readyActor = 0;
+            }
+
+            private bool RideDeathActive(RuntimeMemory memory)
+            {
+                // A mount can disappear during a sample. Keep the normal timer and splits running.
+                try { return memory.RideDeathActive(ref ride, ref readyActor); }
+                catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is OverflowException)
+                {
+                    ResetRide();
+                    return false;
+                }
+            }
+
             private bool WaitForRespawn(RuntimeMemory memory, LevelTimerStage state, long now)
             {
-                if (!waitingForRespawn && !Volatile.Read(ref deathReset)) return false;
-                bool died = memory.LocalPlayerDied();
+                if (!waitingForRespawn && !Volatile.Read(ref deathReset))
+                {
+                    ResetRide();
+                    return false;
+                }
+                bool died = memory.LocalPlayerDied() ||
+                    (!state.Streaming && state.Instance != 0 && RideDeathActive(memory));
                 if (!waitingForRespawn && !died) return false;
                 waitingForRespawn = true;
                 if (died || state.Streaming || state.Instance == 0 || memory.Player() == null) return true;
@@ -337,6 +364,7 @@ namespace Crash.Helper.Memory
                 previousPosition = null;
                 nextScan = 0;
                 waitingForRespawn = false;
+                ResetRide();
                 sawCrashOneBonus = false;
                 Volatile.Write(ref Display, LevelTimerDisplay.Reset);
             }
