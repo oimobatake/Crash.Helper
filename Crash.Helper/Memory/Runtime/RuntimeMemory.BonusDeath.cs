@@ -20,6 +20,13 @@ namespace Crash.Helper.Memory.Runtime
             return CapturePlayerDeathFlag(new List<RuntimeGuard>(), allowMissing: true) == 1;
         }
 
+        // Frame callbacks may also belong to objects without engine type metadata.
+        private string BonusCandidateType(long candidate)
+        {
+            long meta = Meta(candidate, allowUnknown: true);
+            return meta == 0 ? null : Text(Number(meta + 0x10));
+        }
+
         internal BonusFailureTiming FindBonusFailureTiming()
         {
             long manager = Number(Base + Profile.Respawn.EntityManager);
@@ -34,20 +41,24 @@ namespace Crash.Helper.Memory.Runtime
             foreach (long callback in List(callbacks, new List<RuntimeGuard>(), 8192, false))
             {
                 if (callback == 0) continue;
-                long owner = Number(callback + 0x18);
-                if (owner == 0 || !owners.Add(owner)) continue;
-                string ownerType = TypeName(owner);
-                if (ownerType != "CEntity" && ownerType != "CGameEntity") continue;
-                long components = Number(owner + 0x18);
-                if (components == 0) continue;
-                foreach (long component in List(components, new List<RuntimeGuard>(), 128, false))
+                try
                 {
-                    if (component == 0 || TypeName(component) != BonusManagerType) continue;
-                    if (Number(component + 0x18) != owner || (Number(component + 0x20, 4) & 0x59) != 0x41) continue;
-                    if (script != 0) return null;
-                    entity = owner;
-                    script = component;
+                    long owner = Number(callback + 0x18);
+                    if (owner == 0 || !owners.Add(owner)) continue;
+                    string ownerType = BonusCandidateType(owner);
+                    if (ownerType != "CEntity" && ownerType != "CGameEntity") continue;
+                    long components = Number(owner + 0x18);
+                    if (components == 0) continue;
+                    foreach (long component in List(components, new List<RuntimeGuard>(), 128, false))
+                    {
+                        if (component == 0 || BonusCandidateType(component) != BonusManagerType) continue;
+                        if (Number(component + 0x18) != owner || (Number(component + 0x20, 4) & 0x59) != 0x41) continue;
+                        if (script != 0) return null;
+                        entity = owner;
+                        script = component;
+                    }
                 }
+                catch (Win32Exception) when (!Process.HasExited) { /* This callback was released during enumeration. */ }
             }
             if (script == 0) return null;
 

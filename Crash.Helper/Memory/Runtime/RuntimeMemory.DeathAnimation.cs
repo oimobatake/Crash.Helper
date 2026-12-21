@@ -17,6 +17,8 @@ namespace Crash.Helper.Memory.Runtime
         internal readonly List<DeathSequenceTimer> PlaybackTimers = new List<DeathSequenceTimer>();
         internal readonly List<long> MotionFields = new List<long>();
         internal long Actor, CheckpointRespawnComponent;
+        internal long VehicleRespawnComponent;
+        internal bool HasRide;
         internal bool HasPlayback => PlaybackTimers.Count > 0 || MotionFields.Count > 0;
     }
 
@@ -115,6 +117,9 @@ namespace Crash.Helper.Memory.Runtime
         }
 
         internal DeathSequenceTimings FindSpecialDeathTimings(DeathAnimationVariable bonusRound)
+            => FindDeathTimings(bonusRound, rideSignalsOnly: false);
+
+        private DeathSequenceTimings FindDeathTimings(DeathAnimationVariable bonusRound, bool rideSignalsOnly)
         {
             fieldCache.Clear();
             var result = new DeathSequenceTimings();
@@ -134,27 +139,42 @@ namespace Crash.Helper.Memory.Runtime
             result.Actor = actor;
             long actorComponents = Pointer(playerGuards, actor + 0x18, allowMissing: true);
             if (actorComponents == 0) return null;
+            var components = List(actorComponents, playerGuards, 128, rideSignalsOnly);
             bool ridingManagedVehicle = false;
             long vehicleHandle = Capture(playerGuards, player + 0x18);
-            if (vehicleHandle != 0)
+            long vehicle = vehicleHandle == 0 ? 0 : Capture(playerGuards, vehicleHandle + 0x28);
+            if (rideSignalsOnly && (vehicle == 0 || vehicle == actor))
             {
-                long vehicle = Capture(playerGuards, vehicleHandle + 0x28);
-                if (vehicle != 0 && vehicle != actor)
+                // A weak vehicle handle can be empty even while the rider is active.
+                foreach (long component in components)
                 {
-                    Type(vehicle, "CActor");
-                    long vehicleComponents = Pointer(playerGuards, vehicle + 0x18, allowMissing: true);
-                    if (vehicleComponents == 0) return null;
-                    foreach (long component in List(vehicleComponents, playerGuards, 128, false))
+                    if (component == 0 || TypeName(component) != "CVehicleRiderComponent") continue;
+                    if (Capture(playerGuards, component + 0x20, 4, 0x59) != 0x41 ||
+                        Capture(playerGuards, component + 0x64, 1) == 0) continue;
+                    long rideHandle = Capture(playerGuards, component + 0x30);
+                    if (rideHandle == 0) continue;
+                    vehicle = Capture(playerGuards, rideHandle + 0x28);
+                    if (vehicle != 0 && vehicle != actor) break;
+                }
+            }
+            if (vehicle != 0 && vehicle != actor)
+            {
+                Type(vehicle, "CActor");
+                long vehicleComponents = Pointer(playerGuards, vehicle + 0x18, allowMissing: true);
+                if (vehicleComponents == 0) return null;
+                result.HasRide = true;
+                foreach (long component in List(vehicleComponents, playerGuards, 128, rideSignalsOnly))
+                {
+                    if (component == 0) continue;
+                    string type = TypeName(component);
+                    if (rideSignalsOnly && type == "CPlayerRespawnComponent") result.VehicleRespawnComponent = component;
+                    if (type == VehicleDamageManager)
                     {
-                        if (component != 0 && TypeName(component) == VehicleDamageManager)
-                        {
-                            AddVehicleDeathTimers(result, vehicle, component);
-                            ridingManagedVehicle = true;
-                        }
+                        AddVehicleDeathTimers(result, vehicle, component);
+                        ridingManagedVehicle = true;
                     }
                 }
             }
-            var components = List(actorComponents, playerGuards, 128, false);
             long behavior = 0;
             foreach (long component in components)
             {
@@ -162,7 +182,7 @@ namespace Crash.Helper.Memory.Runtime
                 string type = TypeName(component);
                 if (type == "CBehaviorComponent") behavior = component;
                 if (type == "CPlayerRespawnComponent" && !inBonus) result.CheckpointRespawnComponent = component;
-                if (type == DamageManager && !inBonus)
+                if (!rideSignalsOnly && type == DamageManager && !inBonus)
                     AddPlaybackTimers(result, actor, component, 0, true, "InternalStore__timer_id_93wtj7b0");
                 if (type == JetBoardRider) AddJetBoardDeathTimer(result, component);
                 if (type == VehicleDamageManager)
@@ -189,8 +209,13 @@ namespace Crash.Helper.Memory.Runtime
                         AddDeathMotionFields(result, actor, component, "InternalStore_sliderData_id_ef4cd5zc", "InternalStore_sliderData_id_x5hnbuom");
                         break;
                 }
-                if (RideImpactLift.TryGetValue(type, out var lift))
+                if (!rideSignalsOnly && RideImpactLift.TryGetValue(type, out var lift))
                     AddRideImpactLiftOverride(result, component, type, lift.Field, lift.Amount);
+            }
+            if (rideSignalsOnly)
+            {
+                result.HasRide |= result.HasPlayback;
+                return Matches(playerGuards) ? result : null;
             }
             if ((!inBonus && !ridingManagedVehicle) || behavior == 0)
                 return (result.Timings.Count > 0 || result.HasPlayback) &&
@@ -426,16 +451,48 @@ namespace Crash.Helper.Memory.Runtime
             return address != 0 && (vtable == 0 || Number(address) == Base + vtable) && TypeName(address) == type;
         }
 
-        private bool CanShortenPlayback(long timer, DeathSequenceTimer playback)
+        private bool ActiveDeathTimer(long timer, out float duration, out float remaining)
         {
+            duration = remaining = 0;
             if (timer == 0 || Number(timer) != Base + Profile.Respawn.TimerVtable) return false;
             byte[] state = Read(timer + 0x48, 12);
             if (state[5] != 1) return false;
-            float remaining = BitConverter.ToSingle(state, 8);
-            if (!Finite(remaining) || remaining <= ShortDeathDuration) return false;
-            float duration = BitConverter.ToSingle(state, 0);
+            remaining = BitConverter.ToSingle(state, 8);
+            duration = BitConverter.ToSingle(state, 0);
+            return Finite(remaining) && remaining > 0;
+        }
+
+        private bool CanShortenPlayback(long timer, DeathSequenceTimer playback)
+        {
+            if (!ActiveDeathTimer(timer, out float duration, out float remaining) || remaining <= ShortDeathDuration) return false;
             if (playback.RequiresPlayerDeath && !LocalPlayerDied()) return false;
             return playback.MinimumPlayback <= 0 || (Finite(duration) && duration - remaining >= playback.MinimumPlayback);
+        }
+
+        // Only observe these signals. The minimum playback times and animation
+        // overrides used by Instant Respawn must not affect an automatic restart.
+        internal bool RideDeathActive(ref DeathSequenceTimings binding, ref long readyActor)
+        {
+            if (binding == null || !Matches(binding.OwnerGuards))
+                binding = FindDeathTimings(null, rideSignalsOnly: true);
+            if (binding == null) return false;
+
+            if (!binding.HasRide && readyActor == 0) return false;
+            bool queued = (binding.CheckpointRespawnComponent != 0 && Number(binding.CheckpointRespawnComponent + 0x38, 4) != 0) ||
+                (binding.VehicleRespawnComponent != 0 && Number(binding.VehicleRespawnComponent + 0x38, 4) != 0);
+            // Initial spawn and ordinary dismounts are not deaths. A fatal hit
+            // can detach the ride before the player's respawn request is visible.
+            if (queued && readyActor == binding.Actor) return Matches(binding.OwnerGuards);
+            if (!queued) readyActor = binding.HasRide ? binding.Actor : 0;
+            foreach (var playback in binding.PlaybackTimers)
+            {
+                long timer = Number(playback.Field);
+                if (ActiveDeathTimer(timer, out _, out _) && Number(playback.Field) == timer)
+                    return Matches(binding.OwnerGuards);
+            }
+            foreach (long field in binding.MotionFields)
+                if (ActiveDeathMotionClock(field, out _) != 0) return Matches(binding.OwnerGuards);
+            return false;
         }
 
         private void FindDeathClipPlayback(DeathSequenceTimings binding, long clip, string name)

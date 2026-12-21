@@ -69,7 +69,7 @@ namespace Crash.Helper.Controls
         }
 
         public bool HelperEnabled => helperCheckbox.Checked;
-        internal bool WaitingForLaunch => reenableHelperAfterLaunch;
+        internal bool WaitingForLaunch => reenableHelperAfterLaunch || launchConfirmTimer != null;
 
         public void Rescan(bool skipFirstCheck = false)
 		{
@@ -147,67 +147,52 @@ namespace Crash.Helper.Controls
             UpdateVersionLabel();
 		}
 
-		public void PrepareForLaunch()
-		{
-			if (memory.ProcessHooked)
-			{
-				return;
-			}
+        public void PrepareForLaunch()
+        {
+            if (memory.ProcessHooked) return;
+            launchConfirmAge.Restart();
+            reenableHelperAfterLaunch = helperCheckbox.Checked;
+            if (reenableHelperAfterLaunch) helperCheckbox.Checked = false;
+            else StartLaunchConfirm();
+            processLabel.Text = "Launching game... waiting for process.";
+            processLabel.ForeColor = SystemColors.ControlDarkDark;
+        }
 
-			if (!helperCheckbox.Checked)
-			{
-				return;
-			}
+        private void StartLaunchConfirm()
+        {
+            StopLaunchConfirm();
+            launchConfirmTimer = new Timer { Interval = LaunchConfirmIntervalMs };
+            launchConfirmTimer.Tick += (sender, e) =>
+            {
+                if (parent.UpdateSuspended || parent.UpdateClosePending) return;
+                bool found = false;
+                try { found = memory.HookProcess() && memory.RefreshVersion(); }
+                catch (Exception) { /* The game module can still be loading. */ }
 
-			launchConfirmAge.Restart();
-			reenableHelperAfterLaunch = true;
-			helperCheckbox.Checked = false;
-			processLabel.Text = "Launching game... waiting for process.";
-			processLabel.ForeColor = SystemColors.ControlDarkDark;
-		}
+                int secondsLeft = LaunchConfirmTimeoutSeconds - (int)launchConfirmAge.Elapsed.TotalSeconds;
+                if (!found && secondsLeft > 0)
+                {
+                    processLabel.Text = $"Waiting for game process... ({secondsLeft}s)";
+                    return;
+                }
 
-		private void StartLaunchConfirm()
-		{
-			StopLaunchConfirm();
-			launchConfirmTimer = new Timer();
-			launchConfirmTimer.Interval = LaunchConfirmIntervalMs;
-			launchConfirmTimer.Tick += (sender, e) =>
-			{
-                if (parent.UpdateSuspended) return;
-				try
-				{
-					if (!reenableHelperAfterLaunch)
-					{
-						StopLaunchConfirm();
-						return;
-					}
-
-					if (memory.HookProcess() && memory.RefreshVersion())
-					{
-						StopLaunchConfirm();
-						reenableHelperAfterLaunch = false;
-						helperCheckbox.Checked = true;
-						return;
-					}
-
-					int secondsLeft = LaunchConfirmTimeoutSeconds - (int)launchConfirmAge.Elapsed.TotalSeconds;
-					if (secondsLeft <= 0)
-					{
-						StopLaunchConfirm();
-						reenableHelperAfterLaunch = false;
-						processLabel.Text = "Launch not detected. Enable helper manually.";
-						processLabel.ForeColor = SystemColors.ControlDarkDark;
-					}
-					else
-					{
-						processLabel.Text = $"Waiting for game process... ({secondsLeft}s)";
-					}
-				}
-				catch { }
-			};
-
-			launchConfirmTimer.Start();
-		}
+                StopLaunchConfirm();
+                bool resume = reenableHelperAfterLaunch;
+                reenableHelperAfterLaunch = false;
+                if (!found)
+                {
+                    processLabel.Text = "Launch not detected. Enable helper manually.";
+                    processLabel.ForeColor = SystemColors.ControlDarkDark;
+                }
+                else if (resume) helperCheckbox.Checked = true;
+                else
+                {
+                    processLabel.Text = "Helper is disabled.";
+                    parent.ApplyAvailability(false, false);
+                }
+            };
+            launchConfirmTimer.Start();
+        }
 
 		private void StopLaunchConfirm()
 		{

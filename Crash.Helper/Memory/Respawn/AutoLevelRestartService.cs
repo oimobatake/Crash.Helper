@@ -11,7 +11,14 @@ namespace Crash.Helper.Memory.Respawn
         private RuntimeMemory memory;
         private LevelTimerStage visit;
         private bool requested;
-        private long nextError;
+        private DeathSequenceTimings ride;
+        private long readyActor, nextError;
+
+        private void ResetRide()
+        {
+            ride = null;
+            readyActor = 0;
+        }
 
         internal AutoLevelRestartService(Func<LevelTimerStage, bool> restart) => this.restart = restart;
 
@@ -33,11 +40,15 @@ namespace Crash.Helper.Memory.Respawn
 
                 var stage = memory.ReadLevelTimerStage();
                 bool playable = stage.IsPlayableStage && stage.Instance != 0;
-                if (!playable || !stage.IsSameVisit(visit)) requested = false;
+                if (!playable || !stage.IsSameVisit(visit))
+                {
+                    requested = false;
+                    ResetRide();
+                }
                 visit = stage;
                 if (!playable || stage.Loading || stage.Streaming) return;
 
-                if (memory.LocalPlayerDied())
+                if (memory.LocalPlayerDied() || (profile.Respawn != null && memory.RideDeathActive(ref ride, ref readyActor)))
                 {
                     if (!requested) requested = restart(stage);
                 }
@@ -61,6 +72,7 @@ namespace Crash.Helper.Memory.Respawn
             memory?.Dispose();
             memory = null;
             visit = default;
+            ResetRide();
             requested = false;
         }
     }

@@ -254,9 +254,9 @@ namespace Crash.Helper.Controls
             catch (Exception ex) { HelperLog.Error("Write player position", ex); }
         }
 
-        internal void ResetControls()
+        internal void ResetControls(bool resetMotion = true)
         {
-            motion.ResetForLoading();
+            if (resetMotion) motion.ResetForLoading();
             heldDirections = new int[3];
             speedBoost = false;
             foreach (var box in freezeCheckboxes) box.Checked = false;

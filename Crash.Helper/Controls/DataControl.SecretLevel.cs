@@ -27,6 +27,7 @@ namespace Crash.Helper.Controls
 
         internal void SetSecretLaunchAvailability(bool enabled)
         {
+            if (secretBeforeLaunch == enabled) return;
             secretBeforeLaunch = enabled;
             UpdateSecretLevel();
         }
@@ -150,7 +151,8 @@ namespace Crash.Helper.Controls
                 if (freezeMapEnabled) launchSecret.Stop();
                 else
                 {
-                    var process = canRead && Enabled ? memory.LoadMap.Process : null;
+                    // A launch request may finish while all practice controls remain disabled.
+                    var process = canRead ? memory.LoadMap.Process : null;
                     string map = process == null ? null : memory.CurrentLevel.Read();
                     bool loading = process == null || memory.IsLevelLoading;
                     launchSecret.Refresh(process, process == null ? null : memory.Profile, map, loading);
@@ -170,7 +172,7 @@ namespace Crash.Helper.Controls
             bool available = active || preparing || canRestartWithSelection;
             secretLevelCheckbox.Enabled = !launchSecret.Pending && pendingSecretLevel == null && available && canChoose;
             refreshingSecretCheckbox = true;
-            try { secretLevelCheckbox.Checked = fixedSecret || (available && secretLevelSelected); }
+            try { secretLevelCheckbox.Checked = available && (fixedSecret || secretLevelSelected); }
             finally { refreshingSecretCheckbox = false; }
 
             if (active || launchSecret.Pending || pendingSecretLevel != null) secretLevelTimer.Start();

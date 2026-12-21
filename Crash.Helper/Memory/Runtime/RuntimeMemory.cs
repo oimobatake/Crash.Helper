@@ -122,11 +122,12 @@ namespace Crash.Helper.Memory.Runtime
             return value;
         }
         private string Text(long address) => Encoding.UTF8.GetString(Read(address, 180)).Split('\0')[0];
-        private long Meta(long address)
+        private long Meta(long address, bool allowUnknown = false)
         {
             long getter = Number(Number(address)); var code = Read(getter, 16);
             if (code[0] == 0x48 && code[1] == 0x8B && code[2] == 0x05) return Number(getter + 7 + BitConverter.ToInt32(code, 3));
             if (code[0] == 0x48 && code[1] == 0x8B && code[2] == 0x41 && code[4] == 0xC3) return Number(address + code[3]);
+            if (allowUnknown) return 0;
             throw new InvalidOperationException("The engine object type is unavailable.");
         }
         internal string TypeName(long address) => Text(Number(Meta(address) + 0x10));

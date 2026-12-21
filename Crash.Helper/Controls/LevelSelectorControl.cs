@@ -303,11 +303,18 @@ namespace Crash.Helper.Controls
         public int LaunchButtonRight => launchButton.Right;
         internal Func<bool> IsGameRunning { get; set; } = () => false;
         internal Func<bool> CanRestart { get; set; } = () => false;
-        internal void RefreshLaunchAvailability() => launchButton.Enabled = !IsGameRunning();
+        private bool canLaunch;
+        internal void RefreshLaunchAvailability()
+        {
+            bool available = canLaunch && !IsGameRunning();
+            launchButton.Enabled = available;
+            dataControl.SetSecretLaunchAvailability(available);
+        }
         internal void RefreshRestartAvailability() => restartButton.Enabled = dataControl.Enabled && TryGetSelectedMap(out _) && CanRestart();
 
         public void ApplyAvailability(bool canConfigure)
         {
+            canLaunch = canConfigure;
             combo.Enabled = canConfigure;
             RefreshRestartAvailability();
             RefreshLaunchAvailability();

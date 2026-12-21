@@ -66,7 +66,7 @@ namespace Crash.Helper
             autoLevelRestart = new AutoLevelRestartService(RequestAutoLevelRestart);
             levelSelector = new LevelSelectorControl(dataControl)
             {
-                IsGameRunning = () => launchingGame || memory.IsProcessRunning,
+                IsGameRunning = () => launchingGame || processControl?.WaitingForLaunch == true || RestoreRequired || memory.IsProcessRunning,
                 CanRestart = () => levelRestart.CanRestart
             };
             launchAvailabilityTimer.Tick += (s, e) =>
@@ -297,12 +297,17 @@ namespace Crash.Helper
                 positionControl.SetGroupEnabled(helperEnabled);
                 cameraControl.SetGroupEnabled(helperEnabled);
             }
+            if (disabling)
+            {
+                dataControl.ResetHelperToggles();
+                positionControl.ResetControls(resetMotion: false);
+            }
             if (advancedReady) positionControl.RefreshValues();
             RefreshAdvancedGroups();
             practiceControl.SetAvailability(ready ? memory.LoadMap.Process : null, ready ? memory.Profile : null);
-            if (!helperEnabled) practiceControl.ResetSessionToggles();
+            if (disabling) practiceControl.ResetControls();
+            else if (!helperEnabled) practiceControl.ResetSessionToggles();
             levelSelector.ApplyAvailability(canConfigure);
-            dataControl.SetSecretLaunchAvailability(canConfigure && helperEnabled && !memory.ProcessHooked);
             settingsButton.Enabled = canConfigure;
             advancedButton.Enabled = canConfigure;
             hotkeyManager.SetReady(ready);
@@ -391,8 +396,7 @@ namespace Crash.Helper
             levelSelector.RefreshLaunchAvailability();
             try
             {
-                if (processControl.HelperEnabled)
-                    dataControl.BeginLaunchSecret(map, version == GameLaunchVersion.XboxPc ? GameMemoryProfile.Xbox : GameMemoryProfile.Steam);
+                dataControl.BeginLaunchSecret(map, version == GameLaunchVersion.XboxPc ? GameMemoryProfile.Xbox : GameMemoryProfile.Steam);
                 launcher.Launch(version, map);
             }
             catch (Exception ex)
@@ -409,7 +413,8 @@ namespace Crash.Helper
                 launchingGame = false;
                 levelSelector.RefreshLaunchAvailability();
             }
-            try { processControl.PrepareForLaunch(); } catch { }
+            processControl.PrepareForLaunch();
+            levelSelector.RefreshLaunchAvailability();
         }
 
         private void RestartLevel(string map)

@@ -18,9 +18,9 @@ namespace Crash.Helper.Controls
         private string currentLevelMap;
         internal event EventHandler<string> CurrentLevelChanged;
 
-        private async void ClearLevelLockForExitedGame()
+        private async void ClearLevelLock()
         {
-            if (memory == null || memory.ProcessHooked || (!freezeMapEnabled && !mapLockActive && !levelLockCheckbox.Checked)) return;
+            if (memory == null || (!freezeMapEnabled && !mapLockActive && !levelLockCheckbox.Checked)) return;
             ++levelLockRevision;
             freezeMapEnabled = false;
             mapLockActive = false;
@@ -30,7 +30,7 @@ namespace Crash.Helper.Controls
             if (levelLockShutdown != null) return;
             try { await levelLock.SetAsync(null, null); }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { HelperLog.Error("Release exited game's level lock", ex); }
+            catch (Exception ex) { HelperLog.Error("Release level lock", ex); }
         }
 
         internal void AttachLevelControls(GroupBox levelBox, ComboBox levelList)

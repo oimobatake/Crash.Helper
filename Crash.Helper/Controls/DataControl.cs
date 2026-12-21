@@ -246,11 +246,21 @@ namespace Crash.Helper.Controls
             if (memory == null || memory.ProcessHooked) return;
             currentLevelMap = null;
             nowMapLabels.Text = "-";
-            // Only an exited game clears selections; temporarily disabling the helper preserves them.
+            ResetDataToggles();
+        }
+
+        internal void ResetHelperToggles()
+        {
+            secretLevelSelected = false;
+            ResetDataToggles();
+        }
+
+        private void ResetDataToggles()
+        {
             freezeLivesCheckbox.Checked = false;
             freezeMasksCheckbox.Checked = false;
             damageMaskformCheckbox.Checked = false;
-            ClearLevelLockForExitedGame();
+            ClearLevelLock();
             UpdateSecretLevel();
         }
 
