@@ -20,7 +20,7 @@ namespace Crash.Helper
         private readonly LevelRestart levelRestart;
         private readonly AutoLevelRestartService autoLevelRestart;
         private readonly EnabledDisplayService enabledDisplay = new EnabledDisplayService();
-        private readonly LevelTimerService levelTimer = new LevelTimerService();
+        private readonly LevelTimerService levelTimer;
         private readonly PositionControl positionControl;
         private readonly CheckableGroupBox positionBox;
         private readonly PracticeControl practiceControl;
@@ -63,7 +63,6 @@ namespace Crash.Helper
             changeLog = new ChangeLog(settings);
             dataControl = new DataControl(memory);
             levelRestart = new LevelRestart(memory);
-            autoLevelRestart = new AutoLevelRestartService(RequestAutoLevelRestart);
             levelSelector = new LevelSelectorControl(dataControl)
             {
                 IsGameRunning = () => launchingGame || processControl?.WaitingForLaunch == true || RestoreRequired || memory.IsProcessRunning,
@@ -88,6 +87,9 @@ namespace Crash.Helper
             cameraControl = new CameraControl { IsLoading = () => memory.IsLoading, PlayerPosition = positionControl.ReadPlayerPosition };
             positionControl.ResetCameraAfterTeleport = cameraControl.ResetForPositionTeleportAsync;
             practiceControl = new PracticeControl();
+            practiceControl.SetDeathReset(settings.DeathReset);
+            autoLevelRestart = new AutoLevelRestartService(RequestAutoLevelRestart, practiceControl.TakeAutoRestart);
+            levelTimer = new LevelTimerService(practiceControl.TakeDeathReset);
             dataControl.AttachChangeLog(changeLog);
             levelSelector.AttachChangeLog(changeLog);
             positionControl.AttachChangeLog(changeLog);
@@ -114,6 +116,7 @@ namespace Crash.Helper
             settingsButton.Click += (s, e) =>
             {
                 using (var window = new SettingsForm(settings, hotkeyManager, memory, () => dataControl.Enabled, processControl.HelperEnabled)) window.ShowDialog(this);
+                practiceControl.SetDeathReset(settings.DeathReset);
                 if (!settings.ChangeLogEnabled) changeLog.Clear();
                 levelSelector.SetLevelImageVisible(settings.LevelImageEnabled);
                 hotkeyManager.SetEditing(false);

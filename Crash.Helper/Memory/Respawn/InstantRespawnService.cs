@@ -20,6 +20,26 @@ namespace Crash.Helper.Memory.Respawn
         private BonusFailureTiming bonusFailureTiming;
         private BonusCountPatch bonusCountPatch;
         private CheckpointFadePatch checkpointFadePatch;
+        private readonly object checkpointLock = new object();
+
+        private static readonly byte[] ClearFlag = new byte[sizeof(int)];
+
+        internal bool TakeAutoRestart(RuntimeMemory reader) => TakeFlag(reader, autoRestart: true);
+        internal bool TakeDeathReset(RuntimeMemory reader) => TakeFlag(reader, autoRestart: false);
+
+        private bool TakeFlag(RuntimeMemory reader, bool autoRestart)
+        {
+            lock (checkpointLock)
+            {
+                if (checkpointFadePatch == null || reader.Process.Id != memory.Process.Id) return false;
+                long flag = autoRestart ? checkpointFadePatch.AutoRestartFlag : checkpointFadePatch.DeathResetFlag;
+                if (reader.Number(flag, sizeof(int)) == 0) return false;
+                // Transfer to the consumer before it acts. A later death can set this slot again.
+                reader.Write(flag, ClearFlag);
+                return true;
+            }
+        }
+
         private bool bonusFailureTimingApplied;
         private long nextSpecialLookup, nextBonusFailureLookup, nextGiantBearLookup;
         private byte[] original;
@@ -28,7 +48,7 @@ namespace Crash.Helper.Memory.Respawn
         private int generation;
         private volatile bool disposed;
 
-        internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled, bool release = false)
+        internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled, bool release = false, bool observe = false)
         {
             int version = Interlocked.Increment(ref generation);
             return Task.Run(async () =>
@@ -37,8 +57,15 @@ namespace Crash.Helper.Memory.Respawn
                 try
                 {
                     if (version != Volatile.Read(ref generation)) return;
-                    enabled &= !disposed && process != null && profile?.Respawn != null && !process.HasExited;
-                    if (enabled && memory != null && !memory.Process.HasExited && memory.Process.Id == process.Id && worker != null && !worker.IsCompleted) return;
+                    bool available = !disposed && process != null && profile?.Respawn != null && !process.HasExited;
+                    enabled &= available;
+                    observe &= available;
+                    if ((enabled || observe) && memory != null && !memory.Process.HasExited &&
+                        memory.Process.Id == process.Id && memory.Profile == profile)
+                    {
+                        if (enabled && worker != null && !worker.IsCompleted) return;
+                        if (!enabled && checkpointFadePatch?.ObservingOnly == true) return;
+                    }
                     if (cancellation != null)
                     {
                         cancellation.Cancel();
@@ -80,14 +107,19 @@ namespace Crash.Helper.Memory.Respawn
                         (process != null && (memory.Process.Id != process.Id || memory.Profile != profile))))
                     {
                         bonusCountPatch = null;
-                        checkpointFadePatch = null;
+                        lock (checkpointLock) checkpointFadePatch = null;
                         memory.Retire();
                         memory = null;
                     }
-                    if (!enabled || process.HasExited) return;
+                    if ((!enabled && !observe) || process.HasExited) return;
                     if (memory == null) memory = new RuntimeMemory(process, profile);
-                    if (checkpointFadePatch == null) checkpointFadePatch = new CheckpointFadePatch(memory);
-                    checkpointFadePatch.Install();
+                    if (checkpointFadePatch == null)
+                    {
+                        var patch = new CheckpointFadePatch(memory);
+                        lock (checkpointLock) checkpointFadePatch = patch;
+                    }
+                    checkpointFadePatch.Install(enabled);
+                    if (!enabled) return;
                     cancellation = new CancellationTokenSource(); var token = cancellation.Token;
                     worker = Task.Run(async () =>
                     {

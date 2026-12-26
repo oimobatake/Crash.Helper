@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using Crash.Helper.Memory;
 using Crash.Helper.Memory.Fade;
 using Crash.Helper.Memory.Respawn;
+using Crash.Helper.Memory.Runtime;
 
 namespace Crash.Helper.Controls
 {
@@ -26,17 +27,30 @@ namespace Crash.Helper.Controls
         internal bool LevelTimerEnabled => levelTimer.Enabled && levelTimer.Checked;
         internal bool AutoLevelRestartEnabled => autoLevelRestart.Enabled && autoLevelRestart.Checked;
 
+        private bool deathReset;
+        internal Func<RuntimeMemory, bool> TakeAutoRestart => instantRespawnService.TakeAutoRestart;
+        internal Func<RuntimeMemory, bool> TakeDeathReset => instantRespawnService.TakeDeathReset;
+
+        internal void SetDeathReset(bool enabled)
+        {
+            if (deathReset == enabled) return;
+            deathReset = enabled;
+            if (LevelTimerEnabled) ConfigureRespawn();
+        }
+
         internal PracticeControl()
         {
             Text = "Practice"; Size = new Size(285, 78); Margin = new Padding(0, 5, 0, 0);
             Controls.AddRange(new Control[] { autoLevelRestart, instantRespawn, levelTimer, disableFade });
             RefreshAvailability();
-            autoLevelRestart.CheckedChanged += (s, e) => RefreshAvailability();
-            instantRespawn.CheckedChanged += (s, e) =>
+            levelTimer.CheckedChanged += (s, e) => { if (deathReset) ConfigureRespawn(); };
+            autoLevelRestart.CheckedChanged += RespawnChanged;
+            instantRespawn.CheckedChanged += RespawnChanged;
+            void RespawnChanged(object sender, EventArgs args)
             {
                 RefreshAvailability();
                 ConfigureRespawn();
-            };
+            }
             disableFade.CheckedChanged += (s, e) =>
             {
                 FadeWriteDisabledChanged?.Invoke(disableFade.Checked);
@@ -102,10 +116,13 @@ namespace Crash.Helper.Controls
         private async void ConfigureRespawn()
         {
             if (closing || updateSuspended) return;
-            try { await instantRespawnService.ConfigureAsync(process, profile, instantRespawn.Enabled && instantRespawn.Checked); }
+            bool instant = instantRespawn.Enabled && instantRespawn.Checked;
+            bool observe = AutoLevelRestartEnabled || (LevelTimerEnabled && deathReset);
+            try { await instantRespawnService.ConfigureAsync(process, profile, instant, observe: observe); }
             catch (Exception ex)
             {
-                HelperLog.Error("Configure instant respawn", ex);
+                HelperLog.Error(instant ? "Configure instant respawn" : "Configure checkpoint observation", ex);
+                if (!instant) return;
                 if (!closing && !IsDisposed)
                 {
                     instantRespawn.Checked = false;
