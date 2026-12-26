@@ -57,9 +57,14 @@ namespace Crash.Helper.Memory.Respawn
         private const int DeathPositionWritersOffset = 32;
         private const int DeathPositionWriterCount = 8;
         private const int DeathPositionBytes = DeathPositionWritersOffset + DeathPositionWriterCount * 8;
-        // Separate slots let each consumer take its own flag without clearing the other.
-        internal long AutoRestartFlag => state + DeathPositionOffset + DeathPositionBytes;
-        internal long DeathResetFlag => AutoRestartFlag + sizeof(int);
+        // Each slot has an enable bit and a pending bit. Disabled slots stay zero.
+        private const int Armed = 1, Pending = Armed | 2;
+        private const int FlagOffset = DeathPositionOffset + DeathPositionBytes;
+        private const int StateBytes = FlagOffset + 2 * sizeof(int);
+        private static readonly byte[] ArmedBytes = BitConverter.GetBytes(Armed);
+        private static readonly byte[] DisabledBytes = new byte[sizeof(int)];
+        private long AutoRestartFlag => state + FlagOffset;
+        private long DeathResetFlag => AutoRestartFlag + sizeof(int);
         private bool installed, instant;
         internal bool ObservingOnly => installed && !instant;
 
@@ -107,20 +112,22 @@ namespace Crash.Helper.Memory.Respawn
             code.Branch("setupDone", 0x0F, 0x84);
             code.Emit(0x80, 0xB8); code.Int(loading[2]); code.Emit(0);
             code.Branch("setupDone", 0x0F, 0x85);
-            // Publish accepted checkpoint fades even when Instant Respawn is off.
-            code.Emit(0x80, 0xB9); code.Int(0xD0); code.Emit(0x01);
-            code.Branch("checkInstant", 0x0F, 0x85);
-            code.RipImmediate(AutoRestartFlag, 1, 0xC7, 0x05);
-            code.RipImmediate(DeathResetFlag, 1, 0xC7, 0x05);
-            code.Label("checkInstant");
+            // Reset the position writers for Instant Respawn even on a non-fading request.
             code.RipImmediate(state, 1, 0x81, 0x3D);
-            code.Branch("setupDone", 0x0F, 0x85);
+            code.Branch("setupFade", 0x0F, 0x85);
             code.Rip(state + DeathPositionOffset + 8, 0x48, 0x3B, 0x0D);
             code.Branch("setupFade", 0x0F, 0x85);
             for (int i = 0; i < DeathPositionWriterCount; i++)
                 code.RipImmediate(DeathPositionWriter(i), 0, 0x48, 0xC7, 0x05);
             code.Label("setupFade");
             code.Emit(0x80, 0xB9); code.Int(0xD0); code.Emit(0x01);
+            code.Branch("setupDone", 0x0F, 0x85);
+            // Publish only to armed consumers. Never overwrite a concurrent disable.
+            code.Emit(0x52, 0xBA); code.Int(Pending); // Save RDX and load the desired value.
+            EmitFlag(code, AutoRestartFlag);
+            EmitFlag(code, DeathResetFlag);
+            code.Emit(0x5A);
+            code.RipImmediate(state, 1, 0x81, 0x3D);
             code.Branch("setupDone", 0x0F, 0x85);
             // Shorten the standard fade-out while still letting the game reach full black internally.
             code.Emit(0x81, 0xB9); code.Int(0x80); code.Int(0x3F800000);
@@ -190,6 +197,34 @@ namespace Crash.Helper.Memory.Respawn
             memory.Protect(cave);
         }
 
+        private static void EmitFlag(RuntimeCode code, long address)
+        {
+            code.Emit(0xB8); code.Int(Armed);
+            code.Rip(address, 0xF0, 0x0F, 0xB1, 0x15); // lock cmpxchg [rip + displacement], edx
+        }
+
+        internal void ConfigureFlags(bool autoRestart, bool deathReset)
+        {
+            ConfigureFlag(AutoRestartFlag, autoRestart);
+            ConfigureFlag(DeathResetFlag, deathReset);
+        }
+
+        private void ConfigureFlag(long address, bool enabled)
+        {
+            // Reconfiguring one option must preserve a pending request for the other.
+            bool armed = (memory.Number(address, sizeof(int)) & Armed) != 0;
+            if (armed != enabled)
+                memory.Write(address, enabled ? ArmedBytes : DisabledBytes);
+        }
+
+        internal bool TakeFlag(RuntimeMemory reader, bool autoRestart)
+        {
+            long address = autoRestart ? AutoRestartFlag : DeathResetFlag;
+            if (reader.Number(address, sizeof(int)) != Pending) return false;
+            reader.Write(address, ArmedBytes);
+            return true;
+        }
+
         internal void Install(bool instantRespawn)
         {
             if (installed) return;
@@ -211,7 +246,7 @@ namespace Crash.Helper.Memory.Respawn
                 }
                 catch
                 {
-                    memory.Write(state, new byte[DeathPositionOffset + DeathPositionBytes]);
+                    memory.Write(state, new byte[StateBytes]);
                     RestoreSites(validate: false);
                     installed = false;
                     throw;
@@ -366,12 +401,12 @@ namespace Crash.Helper.Memory.Respawn
 
         public void Dispose() => Uninstall();
 
-        internal void Uninstall()
+        internal void Uninstall(bool preserveFlags = false)
         {
             if (!installed || memory.Process.HasExited) return;
             memory.WhilePaused(() =>
             {
-                memory.Write(state, new byte[DeathPositionOffset + DeathPositionBytes]);
+                memory.Write(state, new byte[preserveFlags ? FlagOffset : StateBytes]);
                 RestoreSites(validate: true);
                 installed = false;
             });

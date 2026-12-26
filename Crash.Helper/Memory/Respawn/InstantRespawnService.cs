@@ -22,8 +22,6 @@ namespace Crash.Helper.Memory.Respawn
         private CheckpointFadePatch checkpointFadePatch;
         private readonly object checkpointLock = new object();
 
-        private static readonly byte[] ClearFlag = new byte[sizeof(int)];
-
         internal bool TakeAutoRestart(RuntimeMemory reader) => TakeFlag(reader, autoRestart: true);
         internal bool TakeDeathReset(RuntimeMemory reader) => TakeFlag(reader, autoRestart: false);
 
@@ -32,11 +30,7 @@ namespace Crash.Helper.Memory.Respawn
             lock (checkpointLock)
             {
                 if (checkpointFadePatch == null || reader.Process.Id != memory.Process.Id) return false;
-                long flag = autoRestart ? checkpointFadePatch.AutoRestartFlag : checkpointFadePatch.DeathResetFlag;
-                if (reader.Number(flag, sizeof(int)) == 0) return false;
-                // Transfer to the consumer before it acts. A later death can set this slot again.
-                reader.Write(flag, ClearFlag);
-                return true;
+                return checkpointFadePatch.TakeFlag(reader, autoRestart);
             }
         }
 
@@ -48,7 +42,8 @@ namespace Crash.Helper.Memory.Respawn
         private int generation;
         private volatile bool disposed;
 
-        internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled, bool release = false, bool observe = false)
+        internal Task ConfigureAsync(Process process, GameMemoryProfile profile, bool enabled, bool release = false,
+            bool autoRestart = false, bool deathReset = false)
         {
             int version = Interlocked.Increment(ref generation);
             return Task.Run(async () =>
@@ -59,10 +54,13 @@ namespace Crash.Helper.Memory.Respawn
                     if (version != Volatile.Read(ref generation)) return;
                     bool available = !disposed && process != null && profile?.Respawn != null && !process.HasExited;
                     enabled &= available;
-                    observe &= available;
-                    if ((enabled || observe) && memory != null && !memory.Process.HasExited &&
-                        memory.Process.Id == process.Id && memory.Profile == profile)
+                    bool observe = available && (autoRestart || deathReset);
+                    bool sameGame = available && memory != null && !memory.Process.HasExited &&
+                        memory.Process.Id == process.Id && memory.Profile == profile;
+                    if ((enabled || observe) && sameGame)
                     {
+                        lock (checkpointLock)
+                            checkpointFadePatch?.ConfigureFlags(autoRestart, deathReset);
                         if (enabled && worker != null && !worker.IsCompleted) return;
                         if (!enabled && checkpointFadePatch?.ObservingOnly == true) return;
                     }
@@ -90,7 +88,11 @@ namespace Crash.Helper.Memory.Respawn
                                     try { RestoreTimings(giantBearTimings); }
                                     finally { ResetBonusFailureTiming(); }
                                 }
-                                finally { checkpointFadePatch?.Uninstall(); }
+                                finally
+                                {
+                                    lock (checkpointLock)
+                                        checkpointFadePatch?.Uninstall(preserveFlags: sameGame && observe);
+                                }
                             }
                         }
                     }
@@ -116,6 +118,7 @@ namespace Crash.Helper.Memory.Respawn
                     if (checkpointFadePatch == null)
                     {
                         var patch = new CheckpointFadePatch(memory);
+                        patch.ConfigureFlags(autoRestart, deathReset);
                         lock (checkpointLock) checkpointFadePatch = patch;
                     }
                     checkpointFadePatch.Install(enabled);

@@ -471,7 +471,7 @@ namespace Crash.Helper.Memory.Runtime
 
         // Only observe these signals. The minimum playback times and animation
         // overrides used by Instant Respawn must not affect an automatic restart.
-        internal bool SpecialDeathActive(ref DeathSequenceTimings binding, ref long readyActor)
+        internal bool RideDeathActive(ref DeathSequenceTimings binding, ref long readyActor)
         {
             if (binding == null || !Matches(binding.OwnerGuards))
                 binding = FindDeathTimings(null, rideSignalsOnly: true);

@@ -117,8 +117,11 @@ namespace Crash.Helper.Controls
         {
             if (closing || updateSuspended) return;
             bool instant = instantRespawn.Enabled && instantRespawn.Checked;
-            bool observe = AutoLevelRestartEnabled || (LevelTimerEnabled && deathReset);
-            try { await instantRespawnService.ConfigureAsync(process, profile, instant, observe: observe); }
+            try
+            {
+                await instantRespawnService.ConfigureAsync(process, profile, instant,
+                    autoRestart: AutoLevelRestartEnabled, deathReset: LevelTimerEnabled && deathReset);
+            }
             catch (Exception ex)
             {
                 HelperLog.Error(instant ? "Configure instant respawn" : "Configure checkpoint observation", ex);

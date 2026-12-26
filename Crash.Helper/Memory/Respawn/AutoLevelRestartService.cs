@@ -11,12 +11,12 @@ namespace Crash.Helper.Memory.Respawn
         private RuntimeMemory memory;
         private LevelTimerStage visit;
         private bool requested;
-        private DeathSequenceTimings deathSignals;
+        private DeathSequenceTimings ride;
         private long readyActor, nextError;
 
-        private void ResetDeathObservation()
+        private void ResetRide()
         {
-            deathSignals = null;
+            ride = null;
             readyActor = 0;
         }
 
@@ -46,22 +46,24 @@ namespace Crash.Helper.Memory.Respawn
                 }
 
                 var stage = memory.ReadLevelTimerStage();
-                bool checkpointDeath = takeAutoRestart(memory);
                 bool playable = stage.IsPlayableStage && stage.Instance != 0;
-                // Discard stale requests across loads, including same-map restarts.
-                if (!playable || stage.Loading || stage.Streaming || visit.Loading || visit.Streaming ||
-                    !stage.IsSameVisit(visit))
+                if (!playable || stage.Loading || stage.Streaming || !stage.IsSameVisit(visit))
                 {
-                    checkpointDeath = restartPending = false;
+                    restartPending = false;
                     requested = false;
-                    ResetDeathObservation();
+                    ResetRide();
                 }
                 visit = stage;
-                if (!playable || stage.Loading || stage.Streaming) return;
+                if (stage.Loading || stage.Streaming || stage.IsHub)
+                {
+                    takeAutoRestart(memory);
+                    return;
+                }
+                if (!playable) return;
 
-                restartPending |= checkpointDeath;
+                restartPending |= takeAutoRestart(memory);
                 if (restartPending || memory.LocalPlayerDied() ||
-                    (profile.Respawn != null && memory.SpecialDeathActive(ref deathSignals, ref readyActor)))
+                    (profile.Respawn != null && memory.RideDeathActive(ref ride, ref readyActor)))
                 {
                     if (!requested) requested = restart(stage);
                     // Retry a rejected restart even if the respawn has since completed.
@@ -88,7 +90,7 @@ namespace Crash.Helper.Memory.Respawn
             memory = null;
             visit = default;
             restartPending = false;
-            ResetDeathObservation();
+            ResetRide();
             requested = false;
         }
     }
